@@ -164,7 +164,8 @@ def cmd_steam(args):
     games, want = wanted(s, d, lp)
     maker = (lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon'))) if not args.dry_run else None
     try:
-        changes = steam.sync(cfg, str(exe_path()), want, manager=not args.no_manager, art_maker=maker, dry_run=args.dry_run)
+        changes = steam.sync(cfg, str(exe_path()), want, manager=not args.no_manager, art_maker=maker, dry_run=args.dry_run,
+                             manager_art=lambda appid: art.make_manager(cfg / 'grid', appid))
     except steam.VdfError as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1

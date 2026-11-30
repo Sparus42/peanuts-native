@@ -74,3 +74,30 @@ def make(grid, appid, name, icon):
         canvas.save(str(path))
         out[kind] = path
     return out
+
+
+def make_manager(grid, appid):
+    """Artwork for the manager's own entry: its name on the accent colour (Qt only; nothing without it)"""
+    qt = _qt()
+    if qt is None:
+        return {}
+    QtCore, QtGui = qt
+    grid = Path(grid)
+    grid.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for kind, (suffix, w, h) in list(SIZES.items()) + [('icon', ('_icon.png', 256, 256))]:
+        canvas = QtGui.QImage(w, h, QtGui.QImage.Format_RGB32)
+        canvas.fill(QtGui.QColor('#f2b134'))
+        p = QtGui.QPainter(canvas)
+        p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        f = p.font()
+        f.setBold(True)
+        f.setPixelSize(int(min(w / 5.5, h / 2.2)))
+        p.setFont(f)
+        p.setPen(QtGui.QColor('#121417'))
+        p.drawText(QtCore.QRect(0, 0, w, h), QtCore.Qt.AlignCenter, 'Peanuts' if kind != 'icon' else 'P')
+        p.end()
+        path = grid / f'{appid}{suffix}'
+        canvas.save(str(path))
+        out[kind] = path
+    return out

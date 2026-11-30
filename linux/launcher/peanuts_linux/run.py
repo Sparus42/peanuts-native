@@ -95,6 +95,11 @@ def _mk(d):
     return Path(d)
 
 
+def _default_signals():
+    for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_DFL)
+
+
 def prune_logs(dirs, tid):
     logs = sorted(dirs.logs.glob(f'{tid}-*.log'))
     for f in logs[:-LOGS_KEPT]:
@@ -132,7 +137,8 @@ def run(tid, settings, dirs, lepton, wait=True):
         prune_logs(dirs, tid)
         full = dict(os.environ)
         full.update(env)
-        proc = subprocess.Popen(argv, env=full, stdout=logf, stderr=subprocess.STDOUT, cwd=env['DM_TEMP'])
+        # Steam's reaper starts shortcuts with SIGINT and SIGQUIT ignored, and an ignored signal stays ignored across exec: give the host the defaults back
+        proc = subprocess.Popen(argv, env=full, stdout=logf, stderr=subprocess.STDOUT, cwd=env['DM_TEMP'], preexec_fn=_default_signals)
         if not wait:
             return proc
         for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):

@@ -156,7 +156,8 @@ class Backend(QObject):
         games = library.scan(self.settings, self.dirs, self.lepton)
         want = [steam.Wanted(t, g.name, {'_icon': g.icon}) for t, g in sorted(games.items())
                 if g.state in (library.READY, library.NEEDS_SHADERS) and self.settings.game(t).get('steam', True)]
-        changes = steam.sync(cfg, str(exe_path()), want, art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')))
+        changes = steam.sync(cfg, str(exe_path()), want, art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
+                              manager_art=lambda appid: art.make_manager(cfg / 'grid', appid))
         for c in changes:
             log(f'Steam: {c}')
         return changes
@@ -246,6 +247,13 @@ def main():
     if not engine.rootObjects():
         return 1
     win = engine.rootObjects()[0]
+    # Steam's Exit game sends SIGTERM (and its reaper leaves SIGINT ignored): Python runs its handlers only between bytecodes, so a timer wakes it
+    import signal
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda *_: app.quit())
+    wake = QTimer()
+    wake.timeout.connect(lambda: None)
+    wake.start(200)
     pads = gamepad.Gamepads()
     timer = QTimer()
 

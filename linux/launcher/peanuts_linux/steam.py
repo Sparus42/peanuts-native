@@ -186,7 +186,7 @@ class Wanted:
         self.tid, self.name, self.art = tid.upper(), name, art or {}
 
 
-def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=True):
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=True, manager_art=None):
     """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
     writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy). Returns a list of what changed ('added X', 'updated X', 'removed X')"""
     config = Path(config)
@@ -207,6 +207,11 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
             if not manager:
                 changes.append('removed Peanuts')
                 continue
+            if manager_art and not dry_run:
+                art = manager_art(get(e, 'appid') & 0xFFFFFFFF) or {}
+                if art.get('icon') and get(e, 'icon', '') != str(art['icon']):
+                    put(e, 'icon', str(art['icon']))
+                    changes.append('updated Peanuts')
         if t == T_MAP and replace_legacy and is_legacy(e):
             changes.append(f'removed the hand-made {get(e, "AppName")}')
             continue
@@ -239,7 +244,9 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         keep.append((T_MAP, b'', new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')))
         changes.append(f'added {w.name}')
     if manager and not have_manager:
-        keep.append((T_MAP, b'', new_entry(appid_for(exe_q, 'Peanuts'), 'Peanuts', exe_q, start, '', 'ui')))
+        appid = appid_for(exe_q, 'Peanuts')
+        art = (manager_art(appid) or {}) if manager_art and not dry_run else {}
+        keep.append((T_MAP, b'', new_entry(appid, 'Peanuts', exe_q, start, str(art.get('icon', '')), 'ui')))
         changes.append('added Peanuts')
     # Steam numbers the entries 0, 1, 2...
     top[0] = (top[0][0], top[0][1], [(t, str(i).encode(), e) for i, (t, _, e) in enumerate(keep)])
