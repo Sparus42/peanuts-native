@@ -268,7 +268,8 @@ static void read_layout(module_t *m, const char *dir) {
         }
     }
     fclose(f);
-    if ((int)android != PLAT_ANDROID) die("%s: rewritten for %s, this host runs on %s: rewrite the modules with dm/tools/patch_nso.py%s", path, android ? "Android" : "Apple", PLAT_ANDROID ? "Android" : "Apple", PLAT_ANDROID ? " --target android" : "");
+    // --target android modules read their slots at [tpidr_el0 + 0x10], which the glibc Linux host keeps too (plat_linux.c "Guest thread slots"): both Linux hosts take them
+    if ((int)android != PLAT_LINUX_KERNEL) die("%s: rewritten for %s, this host runs on %s: rewrite the modules with dm/tools/patch_nso.py%s", path, android ? "Android" : "Apple", PLAT_ANDROID ? "Android" : PLAT_LINUX ? "Linux" : "Apple", PLAT_LINUX_KERNEL ? " --target android" : "");
     if (!m->patch_off || m->key_page_off % 0x4000 || m->key_page_size != 0x4000 || seen != (1u << KEY_N) - 1)
         die("%s: the output comes from an old rewriter; rewrite the modules again with dm/tools/patch_nso.py", path);
     if (m->patch_off < 0 && (!m->image_size || !m->file_image_len || m->file_image_len % 0x4000 || m->patch_off % 0x4000 || m->key_page_off + m->key_page_size > m->image_size))
@@ -318,7 +319,7 @@ void dm_fps_state_apply(void) {
     if (t != 0 && t != 30 && t != 60) { LOG("[RED] DM_FPS_TARGET=%s: must be 0, 30 or 60; using the game's own frame step", e); t = 0; }
     float f = (float)t; memcpy(dm_fps_state, &f, sizeof f);
     // PEANUTS: These exact builds have reviewed elapsed-time clocks on Android.
-    if (PLAT_ANDROID && t && (!strcmp(dm_main_build(), "4b159f0f7a360669738390ee8657b4f0") ||
+    if (PLAT_LINUX_KERNEL && t && (!strcmp(dm_main_build(), "4b159f0f7a360669738390ee8657b4f0") ||
                              !strcmp(dm_main_build(), "277178b7dba1b6d4949a84778d4abc58"))) {
         __atomic_store_n((uint32_t *)(dm_fps_state + 0x3c), 1, __ATOMIC_RELAXED);
     }
@@ -896,10 +897,10 @@ static uint8_t *slurp(const char *path, size_t *n) {
 // RETAB/RETAA become RET, which is exactly what the failed (NOP) signing leaves
 // valid. The cold PAC instructions stay in crash.c's SIGILL path -- the register
 // forms as NOPs, PACGA computed, since it produces a value and has no
-// single-instruction stand-in. Android only: the Apple hosts always have PAuth (crash.c's dm_host_has_pac returns 1 there), and the
+// single-instruction stand-in. Linux hosts only (Android and glibc): the Apple hosts always have PAuth (crash.c's dm_host_has_pac returns 1 there), and the
 // host unit tests (dm/host/tests, t_nro) compile loader.c without crash.c
 static void pac_patch_text(module_t *m) {
-#if PLAT_ANDROID
+#if PLAT_LINUX_KERNEL
     int dm_host_has_pac(void);   // crash.c
     if (dm_host_has_pac()) return;   // the CPU signs return addresses for real: RETAB must stay RETAB
     uint32_t *w = (uint32_t *)m->base;
@@ -1189,7 +1190,7 @@ void load_modules(const char *dir, const char **names, int n) {
         read_layout(m, mdir[i]);
     }
     plat_slots_init();
-#if PLAT_ANDROID
+#if PLAT_LINUX_KERNEL   // Linux's top-down mmap on both hosts
     arena_reserve(g_mod, n, dir);   // PEANUTS: module arena (see above)
 #endif
     for (int i = 0; i < n; i++) {

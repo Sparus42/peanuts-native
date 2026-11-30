@@ -3,13 +3,16 @@
 //       iOS defaults to real audio output (the product must have sound), tests that want silence set DM_AUDIO=0 explicitly; Mac defaults to the silent sink (replay / gate checks are silent), DM_AUDIO=1 for real audio output.
 // The contents of AudioOut / AudioOutBuffer / AudioOutParameter are read and written only through the interfaces below; the host defines its own internal layout and only writes the front part of the structs (AudioOut: the SDK's own fields, au_info).
 #include "hle.h"
+#include <stdbool.h>
 #if PLAT_APPLE
 #include <AudioToolbox/AudioToolbox.h>
 typedef AudioUnit au_t; typedef OSStatus au_status_t;
-#else
+#elif PLAT_ANDROID
 #include <aaudio/AAudio.h>
 #include "android/av_android.h"
 typedef struct aa_out *au_t; typedef int32_t au_status_t;   // an AAudio stream per output (below), in the AudioUnit's place
+#else
+typedef void *au_t; typedef int32_t au_status_t;   // Linux: no audio device yet (linux/README.md); every output runs on the silent sink
 #endif
 #include <stdatomic.h>
 #include <unistd.h>
@@ -256,7 +259,7 @@ static OSStatus au_create(aout *a) {
 static au_status_t au_start(au_t au) { return AudioOutputUnitStart(au); }
 static void au_stop(au_t au) { AudioOutputUnitStop(au); }
 static void au_teardown(au_t au) { AudioUnitUninitialize(au); AudioComponentInstanceDispose(au); }   // after a media services reset: the listeners went with the old session
-#else
+#elif PLAT_ANDROID
 // AAudio: one low-latency stream per output, PCM16 at 48 kHz with the output's device channels (a six-channel output is downmixed by pull_device, as on Apple), whose data callback
 // pulls exactly the frames it is asked for, as au_render does. The buffer is two bursts, at least 5 ms (the Mac's request; DM_DBG_AU_FRAMES=N asks N frames). A device that will
 // not open at 48 kHz gets a stream at its own rate and the linear resampler of av_android.h. A stream that is disconnected (headphones out, a Bluetooth route change) stops calling
@@ -420,6 +423,14 @@ static void au_stop(au_t o) {
 }
 static void au_dispose(au_t o) { if (o) { aa_close(o); free(o); } }
 static void au_teardown(au_t o) { au_dispose(o); }
+#else
+// Linux host: no device output yet (PipeWire / ALSA is a next step, linux/README.md). An output has no stream and never starts, so the silent sink paces the game's audio in real
+// time, as when a phone's AAudio refuses a stream
+static au_status_t au_create(aout *a) { a->au = NULL; return 0; }
+static au_status_t au_start(au_t o) { (void)o; return -1; }
+static void au_stop(au_t o) { (void)o; }
+static void au_dispose(au_t o) { (void)o; }
+static void au_teardown(au_t o) { (void)o; }
 #endif
 // OpenAudioOut runs on the game's thread, and creating the AudioUnit takes about 24 KB of stack (measured on the Mac: component lookup, instance, Initialize), more than some game threads have
 // left (Super Mario 3D World's save thread has 8 KB in all; Pokémon: Let's Go overflowed here at startup, PR #36). So it runs on a host thread, once per AudioOut (it predates the big-stack entry, which Start / Stop / Close use)
@@ -454,8 +465,10 @@ static void backend_stop(aout *a) {
 }
 #if PLAT_APPLE
 static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : TARGET_OS_IPHONE; }
-#else
+#elif PLAT_ANDROID
 static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : 1; }   // as iOS: the product has sound, DM_AUDIO=0 for the silent sink
+#else
+static int real_audio(void) { return 0; }   // Linux: no device output yet, the silent sink only
 #endif
 // Start the AudioUnit of an output whose backend is BK_NONE (callers hold g_aos_lock). When the device refuses (the session is held by a call, or is being reset), the silent sink stands in and the watchdog retries
 static void au_go(aout *a, uint64_t now) {
