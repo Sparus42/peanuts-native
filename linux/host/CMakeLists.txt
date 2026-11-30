@@ -45,7 +45,7 @@ list(APPEND HOST_C ${HOST_ALL_C} ${HOST}/plat/front_linux.c ${CMAKE_CURRENT_SOUR
 # The local wireless module stays out for now (NX_COOP_VENDOR=0: every hook keeps its offline answer)
 set(NX_COOP_VENDOR 0)
 # The Peanuts parts the Android host links that are not Android-only (the GPU clock floor is KGSL on Android and compiles to nothing here)
-foreach(f peanuts peanuts_nup peanuts_services peanuts_graph peanuts_frametime peanuts_audiosync peanuts_audiovoice peanuts_gpufloor)
+foreach(f peanuts peanuts_nup peanuts_services peanuts_graph peanuts_frametime peanuts_audiosync peanuts_audiovoice peanuts_gpufloor peanuts_page_linux)
   list(APPEND HOST_C ${ROOT}/dm/peanuts/${f}.c)
 endforeach()
 # The RomFS read straight from the player's dumps (DM_ROMFS=nsp:...), as the Android host
@@ -141,3 +141,9 @@ add_custom_target(nxhost_plat_check
   COMMAND ${CMAKE_COMMAND} -E env LD_LIBRARY_PATH=$<TARGET_FILE_DIR:t_plat_linux_lib> ${NX_TEST_RUNNER} $<TARGET_FILE:nxhost_plat_test_bad> --expect-misplaced
   DEPENDS nxhost_plat_test nxhost_plat_test_bad t_plat_linux_dl
   COMMAND_EXPAND_LISTS VERBATIM)
+
+# nxhost_page_check: the headless companion page (dm/peanuts/peanuts_page_linux.c) against a fake runtime; stb's PNG writer comes from peanuts_rt
+add_executable(nxhost_page_test EXCLUDE_FROM_ALL ${ROOT}/dm/peanuts/peanuts_page_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_page_linux.c)
+target_include_directories(nxhost_page_test PRIVATE ${ROOT}/dm/peanuts)
+target_link_libraries(nxhost_page_test PRIVATE peanuts_rt)
+add_custom_target(nxhost_page_check COMMAND ${NX_TEST_RUNNER} $<TARGET_FILE:nxhost_page_test> DEPENDS nxhost_page_test)

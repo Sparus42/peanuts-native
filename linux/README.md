@@ -48,4 +48,5 @@ Headless runs from the packs built under Lepton (ArmadaOS, glibc 2.43, built in 
 | Audio output | silent sink at the real pace (`hle_audio.c`) | AAudio | PipeWire or ALSA |
 | AAC, H.264 | none: movies skip those tracks | AMediaCodec | FFmpeg / V4L2 |
 | Input | none | Android key events | evdev / SDL gamepad |
+| Companion second screen | runtime ticks; no window: `PN_COMPANION_DUMP` saves the page as PNG ([companions/README.md](companions/README.md)) | `dev.peanuts.CompanionPresentation` | a Wayland client of ArmadaOS's bottom-screen gamescope |
 | Local wireless (co-op) | off (`NX_COOP_VENDOR=0`) | vendored module | build the module in |

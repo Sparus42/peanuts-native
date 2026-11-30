@@ -314,6 +314,7 @@ void peanuts_tick(void) {
 #else   // the Linux host (linux/host): the same lines on stderr, beside the host's own log
 #include <stdarg.h>
 enum { ANDROID_LOG_INFO = 4, ANDROID_LOG_WARN = 5, ANDROID_LOG_ERROR = 6 };
+__attribute__((weak)) void pn_page_linux_start(void);   // peanuts_page_linux.c
 __attribute__((format(printf, 3, 4))) static int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
     (void)prio; va_list ap; va_start(ap, fmt); fprintf(stderr, "%s: ", tag); int n = vfprintf(stderr, fmt, ap); va_end(ap); fputc('\n', stderr); return n;
 }
@@ -703,7 +704,15 @@ static int rt_scan_root(const char *root, uint64_t want, int allow_old, char *di
 }
 static int rt_find_package(char *dir, size_t n, uint64_t *title) {
     uint64_t want = rt_running_title();
-    char roots[3][512]; int nroots = 0;
+    char roots[5][512]; int nroots = 0;
+#if !defined(__ANDROID__)
+    // The Linux host: a folder of our own comes first (PN_COMPANION_DIR, else $XDG_DATA_HOME/peanuts/companions, else ~/.local/share/peanuts/companions), so a
+    // package repacked with a linux-aarch64 module (linux/companions/repack.py) wins over the Android app's copy beside the pack, which only has Bionic's module
+    {   const char *e = getenv("PN_COMPANION_DIR"), *xd = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+        if (e && *e) snprintf(roots[nroots++], sizeof roots[0], "%s", e);
+        else if (xd && *xd) snprintf(roots[nroots++], sizeof roots[0], "%s/peanuts/companions", xd);
+        else if (h && *h) snprintf(roots[nroots++], sizeof roots[0], "%s/.local/share/peanuts/companions", h); }
+#endif
     snprintf(roots[nroots++], sizeof roots[0], "%s/../peanuts", dm_module_dir());
     // A code-mod build in the chosen build folder lives at <title>/mod-<hash>/pack. Its companion is still installed beside the
     // normal pack, at <title>/peanuts, not inside the variant. App-owned packs already share <packs>/peanuts through the first root.
@@ -822,6 +831,14 @@ static void rt_start(void) {
         const char *a = strstr(aoc, "/aoc/");
         if (a) snprintf(data_dir, sizeof data_dir, "%.*s/peanuts-rt", (int)(a - aoc), aoc);
     }
+#if !defined(__ANDROID__)
+    // The Linux host: DM_TEMP when the launcher sets it, else the user's cache folder (a module is staged and dlopen'd from here, so not a noexec /tmp)
+    if (!data_dir[0] && !getenv("DM_TEMP")) {
+        const char *xc = getenv("XDG_CACHE_HOME"), *h = getenv("HOME");
+        if (xc && *xc) snprintf(data_dir, sizeof data_dir, "%s/peanuts-rt", xc);
+        else if (h && *h) { snprintf(data_dir, sizeof data_dir, "%s/.cache", h); mkdir(data_dir, 0700); snprintf(data_dir, sizeof data_dir, "%s/.cache/peanuts-rt", h); }
+    }
+#endif
     if (!data_dir[0]) snprintf(data_dir, sizeof data_dir, "%s/peanuts-rt", getenv("DM_TEMP") ? getenv("DM_TEMP") : "/data/local/tmp");
     mkdir(data_dir, 0700);
     c.data_dir = data_dir;
@@ -848,6 +865,9 @@ static void rt_start(void) {
     atomic_store(&g_rt_state, g_rt ? 1 : 3);
     __android_log_print(ANDROID_LOG_INFO, "peanuts", "companion package %s (title %016" PRIx64 ", build %s, romfs %s): %s", dir, title, m->build_id,
                         c.romfs_dir ? c.romfs_dir : g_nup ? pn_nup_describe(g_nup) : "none", g_rt ? "loaded" : "not loaded");
+#if !defined(__ANDROID__)
+    if (g_rt && pn_page_linux_start) pn_page_linux_start();   // the Linux host's page (peanuts_page_linux.c): Android's is the launcher's Presentation
+#endif
 }
 
 // The runtime's publishes arrive here (its redraw thread), whole or as the changed rectangle; the rows are swizzled to the bytes Android's ARGB_8888 bitmaps hold (R, G, B, A)

@@ -37,8 +37,10 @@ void dm_perf_time_constraint(uint64_t period_ns, uint64_t comp_ns) { (void)perio
 // ---- Presents: no window. Each present is held for its period (the game's pace stays as on a screen) and counted as shown ----
 static _Atomic uint64_t g_pres_n; static uint64_t g_pres_next_ns; static double g_pres_t[64]; static uint64_t g_pres_id[64];
 static pthread_mutex_t g_pres_mu = PTHREAD_MUTEX_INITIALIZER;
+__attribute__((weak)) void peanuts_tick(void);   // dm/peanuts: the companion's per-frame tick, as vka_present.c calls it for every shown frame
 uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]) {
     (void)t; (void)crop; RED("presents are dropped (no window)");
+    if (peanuts_tick) peanuts_tick();   // a dropped present still counts as shown: the companion runtime starts here and the audio pace follows the game's frames
     pthread_mutex_lock(&g_pres_mu);
     uint64_t now = plat_clock_ns(CLOCK_MONOTONIC), per = period_s > 0 ? (uint64_t)(period_s * 1e9) : 1000000000ull / 60;
     if (g_pres_next_ns > now && g_pres_next_ns - now < 1000000000ull) { plat_wait_until(g_pres_next_ns); now = g_pres_next_ns; }
