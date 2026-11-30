@@ -147,7 +147,10 @@ def evaluate(g, settings, dirs, lepton, chain=None):
         return g
     if g.pack is None:
         g.state = NEEDS_PACK
-        g.note = 'Copy the pack the Android app made under Lepton' if lp else 'No pack yet'
+        from .prepare import pc_buildable
+        g.note = ('Prepare builds its pack on this device' if pc_buildable(g.title_id) else
+                  'Prepare copies the pack the Android app made under Lepton (its shaders need a step on the device)' if lp else
+                  'Its shaders need a step on the device: prepare it in the Android app under Lepton first')
         return g
     if g.pack.shader_version != chain:
         g.state = NEEDS_SHADERS

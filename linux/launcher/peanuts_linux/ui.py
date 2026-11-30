@@ -107,14 +107,13 @@ class Backend(QObject):
         self.hostChanged.emit()
 
     def _action(self, g):
-        """The game page's main button: (label, what) or ''"""
-        if g.state in (library.NEEDS_PACK, library.NEEDS_SHADERS) and g.lepton_pack is not None and (
-                g.state == library.NEEDS_PACK or g.lepton_pack.shader_version == library.chain_version()):
-            return 'Copy the pack from Lepton'
-        if g.state in (library.NEEDS_PACK, library.NEEDS_SHADERS, library.NEEDS_NUP):
-            return 'Build the pack'
-        if g.state == library.READY and g.lepton_pack is not None:
-            return 'Copy the pack from Lepton again'
+        """The game page's main button label, or '' when it has none"""
+        if g.state in (library.NO_PROFILE, library.NO_FILE):
+            return ''
+        if prepare.pc_buildable(g.title_id):
+            return 'Build again' if g.state == library.READY else 'Prepare'
+        if g.lepton_pack is not None:
+            return 'Copy the pack from Lepton' + (' again' if g.state == library.READY else '')
         return ''
 
     # ---- tasks (one at a time, off the UI thread) ----
@@ -170,15 +169,19 @@ class Backend(QObject):
         g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
         if g is None:
             return
-        label = self._action(g)
-        if label.startswith('Copy the pack'):
-            def fn(log):
-                prepare.adopt(tid, self.dirs, self.lepton, log)
-                log('pack copied')
-                return self._after_sync(self._sync(log))
-            self._start(f'{g.name}: copying the pack from Lepton', fn)
-        elif label:
-            self._set_message('Building packs on this device comes in a later version: for now prepare the game in the Android app under Lepton')
+        if not self._action(g):
+            return
+
+        def fn(log):
+            how = prepare.prepare(g, self.settings, self.dirs, self.lepton, log)
+            log(f'pack {how}')
+            return self._after_sync(self._sync(log))
+        self._start(f'{g.name}: preparing', fn)
+
+    @Slot(str)
+    def updateCompanion(self, tid):
+        from . import companion
+        self._start('Companion', lambda log: (companion.install(tid, self.dirs, log), 'Done')[1])
 
     @Slot(str, bool)
     def setSteam(self, tid, on):

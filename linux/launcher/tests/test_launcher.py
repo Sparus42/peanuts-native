@@ -233,6 +233,25 @@ class TestSteam(unittest.TestCase):
         self.assertEqual(steam.entries(self.cfg)[0][2], TID)
 
 
+class TestPrepare(unittest.TestCase):
+    def test_pc_buildable(self):
+        from peanuts_linux import prepare
+        self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
+        self.assertFalse(prepare.pc_buildable('010055D009F78000'))   # Fire Emblem: Three Houses: GLSLC capture on the device
+        self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
+
+    def test_module_target(self):
+        from peanuts_linux import companion
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / 'native/modules/CMakeLists.txt'
+            f.parent.mkdir(parents=True)
+            f.write_text('dsmod_add_module(dsmod-fe3h EXCLUDE_FROM_ALL\n    TITLE 010055D009F78000\n    SOURCES a.cpp\n    EXPORTS x)\n'
+                         'dsmod_add_module(dsmod-smo EXCLUDE_FROM_ALL\n    TITLE 0100000000010000\n    SOURCES ${X}/b.cpp\n    EXPORTS y)\n')
+            self.assertEqual(companion.module_target(t, '0100000000010000'), 'dsmod-smo')
+            self.assertEqual(companion.module_target(t, '010055d009f78000'), 'dsmod-fe3h')
+            self.assertIsNone(companion.module_target(t, '0100000000020000'))
+
+
 class TestHost(unittest.TestCase):
     def test_pairs_and_profiles(self):
         b = host.pairs(REPO / 'dm/games' / TID)

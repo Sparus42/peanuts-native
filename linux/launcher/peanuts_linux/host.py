@@ -13,7 +13,26 @@ from pathlib import Path
 
 from .paths import REPO
 
-IMAGE = 'localhost/peanuts-build:44'
+import hashlib
+
+CONTAINERFILE = Path(__file__).resolve().parents[1] / 'Containerfile'
+
+
+def image():
+    """The build image's tag: localhost/peanuts-build:44-<digest of the Containerfile>, so a changed Containerfile makes a new one"""
+    return 'localhost/peanuts-build:44-' + hashlib.sha256(CONTAINERFILE.read_bytes()).hexdigest()[:10]
+
+
+def ensure_image(log=print):
+    """Makes the build image when it is not there yet; returns (podman, image)"""
+    podman = shutil.which('podman')
+    if not podman:
+        raise HostError('podman is not installed')
+    img = image()
+    if subprocess.run([podman, 'image', 'exists', img]).returncode:
+        log(f'making the build image {img} (once; downloads Fedora packages)')
+        _run([podman, 'build', '-t', img, '-f', str(CONTAINERFILE), str(CONTAINERFILE.parent)], log)
+    return podman, img
 HEX16 = re.compile(r'^[0-9a-fA-F]{16}$')
 
 
@@ -121,20 +140,15 @@ def _run(cmd, log, **kw):
 
 def build(dirs, log=print, jobs=None):
     """Builds the generic host of this checkout's commit in the container, makes the profiles, and makes it current. Returns its folder"""
-    podman = shutil.which('podman')
-    if not podman:
-        raise HostError('podman is not installed')
+    podman, img = ensure_image(log)
     c = commit()
     out = dirs.host / c
     work = dirs.host / 'build'
     work.mkdir(parents=True, exist_ok=True)
-    if subprocess.run([podman, 'image', 'exists', IMAGE]).returncode:
-        log(f'making the build image {IMAGE} (once; downloads Fedora packages)')
-        _run([podman, 'build', '-t', IMAGE, '-f', str(Path(__file__).resolve().parents[1] / 'Containerfile'), str(Path(__file__).resolve().parents[1])], log)
     script = ('set -e; git config --global --add safe.directory /src; '
               'cmake -S /src/linux/host -B /build -G Ninja -DNX_GENERIC_HOST=ON -DCMAKE_BUILD_TYPE=Release >/build/configure.log 2>&1 || { tail -40 /build/configure.log; exit 1; }; '
               f'cmake --build /build {"-j " + str(jobs) if jobs else ""}')
-    _run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-v', f'{REPO}:/src', '-v', f'{work}:/build', IMAGE, 'bash', '-c', script], log)
+    _run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-v', f'{REPO}:/src', '-v', f'{work}:/build', img, 'bash', '-c', script], log)
     built = work / 'nxhost'
     if not built.is_file():
         raise HostError(f'the build made no {built}')

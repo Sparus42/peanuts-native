@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import art, host as hostmod, lepton as leptonmod, library, prepare, run as runmod, steam
+from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, run as runmod, steam
 from .paths import Dirs, REPO, Settings
 
 
@@ -69,6 +69,31 @@ def cmd_adopt(args):
             print(f'{t}: {e}', file=sys.stderr)
             rc = 1
     return rc
+
+
+def cmd_prepare(args):
+    s, d, lp = context(args)
+    g = library.scan(s, d, lp).get(args.title_id.upper())
+    if g is None:
+        print(f'{args.title_id} is not in the library', file=sys.stderr)
+        return 1
+    try:
+        how = prepare.prepare(g, s, d, lp, source=args.source, companion=not args.no_companion, jobs=args.jobs)
+    except (prepare.PrepareError, hostmod.HostError, OSError) as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
+    print(f'{g.name}: pack {how}')
+    return 0
+
+
+def cmd_companion(args):
+    s, d, lp = context(args)
+    try:
+        r = compmod.install(args.title_id.upper(), d)
+    except (compmod.CompanionError, hostmod.HostError, OSError) as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
+    return 0 if r is not None else 1
 
 
 def cmd_host(args):
@@ -171,6 +196,15 @@ def main(argv=None):
     p = sub.add_parser('adopt', help='copy packs the Android app made under Lepton (default: every game without one)')
     p.add_argument('title_id', nargs='*')
     p.set_defaults(fn=cmd_adopt)
+    p = sub.add_parser('prepare', help='get a game its pack (built here, or from Lepton when it cannot be built here) and its companion')
+    p.add_argument('title_id')
+    p.add_argument('--source', choices=('auto', 'build', 'lepton'), default='auto')
+    p.add_argument('--no-companion', action='store_true')
+    p.add_argument('-j', '--jobs', type=int, help='parallel jobs for the rewrite and the shader library (default: the builder\'s)')
+    p.set_defaults(fn=cmd_prepare)
+    p = sub.add_parser('companion', help='install or update a game\'s Eden Duo companion (its module built for linux-aarch64)')
+    p.add_argument('title_id')
+    p.set_defaults(fn=cmd_companion)
     p = sub.add_parser('host', help='the generic host: list, build, use <commit>')
     p.add_argument('action', choices=('list', 'build', 'use'), nargs='?', default='list')
     p.add_argument('name', nargs='?')

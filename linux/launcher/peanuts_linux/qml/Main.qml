@@ -201,9 +201,12 @@ ApplicationWindow {
                                   KeyNavigation.down: bSteam }
                         PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible
                                   onActivated: { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
-                                  KeyNavigation.up: bMain.visible ? bMain : null; KeyNavigation.down: bLog }
+                                  KeyNavigation.up: bMain.visible ? bMain : null; KeyNavigation.down: bComp.visible ? bComp : bLog }
+                        PButton { id: bComp; text: "Install or update the companion"; visible: live.state === "ready"
+                                  onActivated: { backend.updateCompanion(live.title_id); stack.push(taskPage) }
+                                  KeyNavigation.up: bSteam; KeyNavigation.down: bLog }
                         PButton { id: bLog; text: "Last log"; onActivated: stack.push(logPage, { title: live.name, body: backend.lastLog(live.title_id) })
-                                  KeyNavigation.up: bSteam; KeyNavigation.down: bBack }
+                                  KeyNavigation.up: bComp.visible ? bComp : bSteam; KeyNavigation.down: bBack }
                         PButton { id: bBack; text: "Back"; onActivated: stack.pop(); KeyNavigation.up: bLog }
                     }
                     Item { Layout.fillHeight: true }

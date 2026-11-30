@@ -1,7 +1,13 @@
-# The build image for nxhost on ArmadaOS (no compiler on the device): `peanuts host build` makes it once as localhost/peanuts-build:44.
-# FFmpeg's headers come from RPM Fusion (its libavcodec major must match the device's: 62 on ArmadaOS 44, linux/README.md).
+# The build image the manager uses on ArmadaOS (no compiler on the device), made once by `peanuts host build` or a Prepare; its tag carries a digest of
+# this file, so a change here makes a new image.
+# - the generic nxhost: gcc, CMake, SDL3, Wayland, and FFmpeg's headers from RPM Fusion (its libavcodec major must match the device's: 62 on ArmadaOS 44)
+# - packs (peanuts/scripts/peanuts_build.py): Python 3.14 with Capstone 5, lz4 and zbic (android/environment.yml), SPIRV-Tools, the .NET 10 runtime, and
+#   zlib and Python's headers for the importer and the builder's C modules
+# - companion modules (linux/companions/build_modules.sh): g++ with a static libstdc++, git
 FROM registry.fedoraproject.org/fedora:44
 RUN dnf install -y -q https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-44.noarch.rpm \
- && dnf install -y -q gcc gcc-c++ cmake ninja-build python3 git zlib-devel SDL3-devel \
-        wayland-devel wayland-protocols-devel ffmpeg-devel \
- && dnf clean all
+ && dnf install -y -q gcc gcc-c++ libstdc++-static cmake ninja-build make patch python3 python3-devel git zlib-devel SDL3-devel \
+        wayland-devel wayland-protocols-devel ffmpeg-devel spirv-tools dotnet-runtime-10.0 \
+ && dnf clean all \
+ && python3 -m venv --system-site-packages /opt/peanuts-env \
+ && /opt/peanuts-env/bin/pip install -q 'capstone>=5,<6' lz4 zbic==1.0.1.post1
