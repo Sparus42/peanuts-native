@@ -8,7 +8,12 @@
 // SDL's gamepad sensors: accelerometer in m/s² (specific force, +9.81 up at rest), gyroscope in rad/s, x to the pad's right, y up out of its face, z toward the player. Android's
 // controller frame (pad_motion.h) is x right, y toward the pad's top edge, z out of the face: (x, -z, y) of SDL's, a rotation, the same for both sensors.
 // On ArmadaOS the AYN Thor's built-in controls come through InputPlumber as a virtual Steam gamepad (28de:11ff), which SDL hides unless asked: SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD
-// is set to 1 here (the environment still wins). The Thor exposes no gyroscope to Linux, so only an external controller with sensors (DualSense, Switch Pro) gives motion.
+// is set to 1 here, in the environment, because SDL reads it from there and not from its hints (a value already set wins).
+// The Thor's gyroscope: InputPlumber reads the IMU (ADSP, through FastRPC) and puts it, mount matrix and calibration applied, into a Steam Deck–format HID device of its own
+// (uhid, 28de:12f0 "Generic Steam Controller", a hidraw node the user may read) for Steam Input; Steam's virtual pad carries no motion. deck_imu_thread reads that hidraw
+// alongside Steam (hidraw gives each reader every report) and feeds its accelerometer and gyroscope to the built-in pad's player (the first 28de:11ff pad). Deck report 0x09:
+// int16 accelerometer x, y, z at bytes 24, 26, 28 (16384 = 1 G) and gyroscope at 30, 32, 34 (32768 = 2000 °/s), in the frame Android's controllers use (x right, y to the top
+// edge, z out of the face), so they go to nxhost_input_motion as they are. DM_DECK_IMU=0 leaves it off; DM_DECK_IMU=<path> names the hidraw node.
 // The keyboard is one more pad (KEYBOARD_DEVICE): arrows for the D-pad, X / Z / S / A for A / B / X / Y as a Switch places them, Q / W for L / R, 1 / 2 for ZL / ZR, Enter for
 // Plus, Backspace for Minus; DM_KEYBOARD=0 leaves it out.
 #include "../dm.h"
@@ -16,8 +21,14 @@
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <pthread.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 void front_linux_input_start(void);
 void front_linux_on_sdl_event(const SDL_Event *e);
@@ -27,6 +38,7 @@ void front_linux_on_sdl_event(const SDL_Event *e);
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   // g_pads: the event thread changes it, the rumble thread reads it
 static struct { SDL_JoystickID id; SDL_Gamepad *g; float acc[3]; int have_acc, rumble; } g_pads[MAXPADS];
 static int g_started, g_keyboard = -1;
+static _Atomic int g_builtin = -1;   // the SDL id of the handheld's own controls (the first Steam virtual pad), whose player the Deck-format IMU drives
 
 static int pad_index(SDL_JoystickID id) { for (int i = 0; i < MAXPADS; i++) if (g_pads[i].g && g_pads[i].id == id) return i; return -1; }
 
@@ -109,6 +121,8 @@ static void pad_added(SDL_JoystickID id) {
     pthread_mutex_unlock(&g_mu);
     if (k < 0) { LOG("[RED] input: more than %d gamepads: %s left out", MAXPADS, name); SDL_CloseGamepad(g); return; }
     int p = nxhost_input_device_added((int)id, name, 0);
+    int expected = -1;
+    if (SDL_GetGamepadVendor(g) == 0x28de && SDL_GetGamepadProduct(g) == 0x11ff) atomic_compare_exchange_strong(&g_builtin, &expected, (int)id);
     LOG("input: SDL gamepad %u: %s (%04x:%04x, %s)%s%s, player %d", (unsigned)id, name, SDL_GetGamepadVendor(g), SDL_GetGamepadProduct(g),
         SDL_GetGamepadPath(g) ? SDL_GetGamepadPath(g) : "no path", rumble_cap ? ", rumble" : "", motion ? ", gyroscope and accelerometer" : "", p + 1);
 }
@@ -116,17 +130,66 @@ static void pad_removed(SDL_JoystickID id) {
     pthread_mutex_lock(&g_mu);
     int k = pad_index(id); SDL_Gamepad *g = k >= 0 ? g_pads[k].g : NULL;
     if (k >= 0) g_pads[k].g = NULL;
+    int was = (int)id; atomic_compare_exchange_strong(&g_builtin, &was, -1);
     pthread_mutex_unlock(&g_mu);
     if (!g) return;
     nxhost_input_device_removed((int)id);
     SDL_CloseGamepad(g);
 }
 
+// ---- The handheld's IMU from InputPlumber's Steam Deck–format hidraw (see the top) ----
+static int deck_hidraw(char *path, size_t n) {   // the first hidraw whose HID_ID is Valve's 12f0 (InputPlumber's) or 1205 (a Deck's own)
+    DIR *d = opendir("/sys/class/hidraw"); if (!d) return 0;
+    int found = 0;
+    for (struct dirent *e; !found && (e = readdir(d));) {
+        if (strncmp(e->d_name, "hidraw", 6)) continue;
+        char u[300], line[256]; snprintf(u, sizeof u, "/sys/class/hidraw/%s/device/uevent", e->d_name);
+        FILE *f = fopen(u, "r"); if (!f) continue;
+        while (fgets(line, sizeof line, f))
+            if (!strncmp(line, "HID_ID=", 7) && (strcasestr(line, ":000028DE:000012F0") || strcasestr(line, ":000028DE:00001205"))) { found = 1; snprintf(path, n, "/dev/%s", e->d_name); }
+        fclose(f);
+    }
+    closedir(d);
+    return found;
+}
+static void *deck_imu_thread(void *arg) {
+    (void)arg; plat_thread_set_name("dm deck imu");
+    const char *e = getenv("DM_DECK_IMU"); char path[64]; int logged_none = 0;
+    for (;;) {
+        int have = e && *e == '/' ? (snprintf(path, sizeof path, "%s", e), 1) : deck_hidraw(path, sizeof path);
+        int fd = have ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+        if (fd < 0) {
+            if (!logged_none++) LOG("input: no Steam Deck–format IMU (%s%s): the handheld's gyroscope is not read", have ? path : "no Valve hidraw", have ? strerror(errno) : "");
+            sleep(2); continue;
+        }
+        LOG("input: the handheld's gyroscope and accelerometer from %s (InputPlumber's Steam Deck–format device)", path); logged_none = 0;
+        uint8_t r[64]; ssize_t n;
+        while ((n = read(fd, r, sizeof r)) > 0) {
+            if (n < 36 || r[0] != 1 || r[2] != 9) continue;   // the Deck state report only
+            int dev = atomic_load(&g_builtin); if (dev < 0) continue;
+            float acc[3], gyro[3];
+            for (int i = 0; i < 3; i++) {
+                int16_t a = (int16_t)(r[24 + 2 * i] | r[25 + 2 * i] << 8), w = (int16_t)(r[30 + 2 * i] | r[31 + 2 * i] << 8);
+                acc[i] = a / 16384.f * 9.80665f; gyro[i] = w / 32768.f * 2000.f * 3.14159265f / 180.f;
+            }
+            if (!nxhost_input_motion(dev, acc, gyro)) { close(fd); LOG("input: motion is off (DM_MOTION=0): the handheld's IMU is not read"); return NULL; }
+        }
+        close(fd);
+        LOG("[RED] input: %s stopped (%s): looking for it again", path, n < 0 ? strerror(errno) : "end of file");
+        sleep(2);
+    }
+    return NULL;
+}
+static void deck_imu_start(void) {
+    const char *e = getenv("DM_DECK_IMU"); if (e && !strcmp(e, "0")) return;
+    pthread_t t; if (!pthread_create(&t, NULL, deck_imu_thread, NULL)) pthread_detach(t);
+}
+
 void front_linux_input_start(void) {
     if (g_started) return;
     g_started = 1;
     // Before the subsystem starts: the Thor's controls are a virtual Steam gamepad (see the top), and the window may not have focus under gamescope
-    SDL_SetHint("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1");
+    setenv("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1", 0);   // read from the environment (a hint set with SDL_SetHint is not seen), on the main thread before SDL's threads
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) { LOG("[RED] input: SDL cannot start its gamepads (%s): no controller input", SDL_GetError()); return; }
     const char *e = getenv("DM_KEYBOARD"); g_keyboard = !e || atoi(e) != 0;
@@ -135,6 +198,7 @@ void front_linux_input_start(void) {
     for (int p = 0; p < DM_PLAYERS; p++) nxhost_rumble_route(p, true);
     LOG("input: SDL gamepads on (SDL %d.%d.%d); keyboard as a pad %s", SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
         SDL_VERSIONNUM_MICRO(SDL_GetVersion()), g_keyboard ? "on (arrows, X Z S A, Q W, 1 2, Enter, Backspace)" : "off (DM_KEYBOARD=0)");
+    deck_imu_start();
     // SDL queues a GAMEPAD_ADDED for each pad already connected: the pump opens them
 }
 
