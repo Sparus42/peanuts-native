@@ -309,7 +309,15 @@ void peanuts_tick(void) {
 // ---- the companion runtime (rt/, the Eden Duo DSMod runtime): one package per title, found beside the pack ----
 // The pack is <game>/<title ID>-work/android-pack (dm_module_dir); companion packages are <game>/<title ID>-work/peanuts/<Package>/{package.json,dualscreen/}.
 // The game's RomFS (DM_ROMFS) is the runtime's romfs root: a plain folder as a directory, a .nup's inner path through the provider callbacks of peanuts_nup.c.
+#if defined(__ANDROID__)
 #include <android/log.h>
+#else   // the Linux host (linux/host): the same lines on stderr, beside the host's own log
+#include <stdarg.h>
+enum { ANDROID_LOG_INFO = 4, ANDROID_LOG_WARN = 5, ANDROID_LOG_ERROR = 6 };
+__attribute__((format(printf, 3, 4))) static int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
+    (void)prio; va_list ap; va_start(ap, fmt); fprintf(stderr, "%s: ", tag); int n = vfprintf(stderr, fmt, ap); va_end(ap); fputc('\n', stderr); return n;
+}
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

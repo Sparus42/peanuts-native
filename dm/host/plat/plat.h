@@ -1,7 +1,8 @@
 // Platform layer: the host services whose system interface differs between Apple's kernels (macOS, iOS) and Linux / Bionic (Android).
 // Everything else in dm/host is plain POSIX and C. plat_apple.h keeps the Apple calls the host made before this layer existed, so the Mac and iPhone behave as they did;
-// plat_android.c is the Bionic side (android/PORTING.md lists each call and its replacement). A service Android does not have yet logs a [RED] line once and fails the way
-// the Apple call fails, so the caller's existing fallback runs.
+// plat_android.c is the Bionic side (android/PORTING.md lists each call and its replacement), plat_linux.c the glibc side (desktop and handheld ARM Linux, linux/README.md).
+// A service a platform does not have yet logs a [RED] line once and fails the way the Apple call fails, so the caller's existing fallback runs.
+// PLAT_LINUX is glibc arm64 only; PLAT_LINUX_KERNEL is set on both Linux kernels (Android and glibc) for what depends on the kernel alone (/proc, signals, futexes, mmap flags).
 #pragma once
 #include <pthread.h>
 #include <signal.h>
@@ -14,18 +15,28 @@
 #include <sys/ucontext.h>
 #define PLAT_APPLE 1
 #define PLAT_ANDROID 0
+#define PLAT_LINUX 0
 #define PLAT_MAC TARGET_OS_OSX
 #define PLAT_IOS TARGET_OS_IPHONE
 #elif defined(__ANDROID__) && defined(__aarch64__)
 #include <ucontext.h>
 #define PLAT_APPLE 0
 #define PLAT_ANDROID 1
+#define PLAT_LINUX 0
+#define PLAT_MAC 0
+#define PLAT_IOS 0
+#elif defined(__linux__) && defined(__aarch64__) && defined(__GLIBC__)
+#include <ucontext.h>
+#define PLAT_APPLE 0
+#define PLAT_ANDROID 0
+#define PLAT_LINUX 1
 #define PLAT_MAC 0
 #define PLAT_IOS 0
 #else
-#error "the host runs on Apple platforms or Android arm64"
+#error "the host runs on Apple platforms, Android arm64 or glibc Linux arm64"
 #endif
-// Apple: every function is a static inline wrapper in plat_apple.h; Android: plat_android.c
+#define PLAT_LINUX_KERNEL (PLAT_ANDROID || PLAT_LINUX)
+// Apple: every function is a static inline wrapper in plat_apple.h; Android: plat_android.c; glibc Linux: plat_linux.c
 #if PLAT_APPLE
 #define PLAT_FN static inline
 #else
@@ -113,7 +124,8 @@ extern pthread_key_t g_key18, g_keytls, g_keytlr, g_keygate;
 #else
 typedef struct { void *slot18, *slottls, *slottlr, *slotgate; } plat_slots_t;   // = PLAT_SLOT_* order (the key page entries are offsets into it)
 plat_slots_t *plat_slots_own(void);   // this thread's block, made on first use and freed when the thread exits
-static inline plat_slots_t *plat_slots_peek(void) { void **tp; __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp)); return (plat_slots_t *)tp[2]; }   // Bionic's TLS_SLOT_APP; NULL before the first set
+// Bionic's TLS_SLOT_APP; on glibc the first word of the executable's static TLS block, which plat_linux.c places at the same tpidr_el0 + 0x10 (linux/README.md). NULL before the first set
+static inline plat_slots_t *plat_slots_peek(void) { void **tp; __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp)); return (plat_slots_t *)tp[2]; }
 static inline plat_slots_t *plat_slots(void) { plat_slots_t *s = plat_slots_peek(); return s ? s : plat_slots_own(); }
 // A read never allocates (signal handlers read the slots) and gives NULL on a thread that never set one, as an unset pthread key does on Apple
 #define dm_slot_get(s) (plat_slots_peek() ? plat_slots_peek()->slot##s : NULL)

@@ -5,6 +5,7 @@
 // Six-axis sensor: one per connected controller (two for handheld), at rest lying flat, player 1's shaken side to side while the front end holds DM_BTN_SHAKE (see the six-axis section below).
 // Vibration follows the player assignments through hle_haptics.c. Mouse and keyboard: not connected; the controller applet reports the connected players with player 1 selected.
 #include "hle.h"
+#include <stdbool.h>
 #include "hle_haptics.h"
 #include "dm_input.h"
 #include "front.h"
