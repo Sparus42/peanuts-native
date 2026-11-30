@@ -4,8 +4,12 @@
 #pragma once
 #define VK_NO_PROTOTYPES 1
 #include <vulkan/vulkan_core.h>
+#if defined(__ANDROID__)
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
+#else
+typedef PFN_vkVoidFunction PFN_vkCreateAndroidSurfaceKHR;   // glibc Linux: the slot in the table stays, never called (the front end makes the surface: vk_android.h nxhost_window)
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>   // PEANUTS: getenv/atoi (vka_red_repeat)
@@ -89,7 +93,7 @@ void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns);   // vka_
 typedef struct {
     VkInstance inst; VkPhysicalDevice pd; VkDevice dev; VkQueue q; uint32_t qf;
     VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties memp;
-    int placed, placed_range, unmap_reserve, fd_alias, bda, uab, display_timing, has_android_surface;
+    int placed, placed_range, unmap_reserve, fd_alias, bda, uab, display_timing, has_android_surface, has_surface;   // has_surface: VK_KHR_surface and a window system's surface extension are on
     int mem_budget;                                 // VK_EXT_memory_budget: the texture cache's limit reads the image heap's budget and usage (vka_tex.c, vka_texlimit.h)
     void *perf_hint;                                // vkQueueSetPerfHintQCOM (VK_QCOM_queue_perf_hint), NULL without it: vka_gpu_floor
     // The draw path's device facts: push descriptors (and how many a set may hold), vertex input dynamic state, robustness2's null descriptors, 8-bit indices,

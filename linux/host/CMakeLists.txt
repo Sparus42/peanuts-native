@@ -1,5 +1,5 @@
 # nxhost for glibc Linux arm64 (ArmadaOS on the AYN Thor, other ARM Linux handhelds and boards): the Horizon host (dm/host) and the parts of dm/gfx that are not Metal,
-# as an executable. Headless for now: no window, no Vulkan replay, no audio device, no hardware AAC / H.264; linux/README.md says what runs and what is stubbed.
+# as an executable. The NVN → Vulkan replay draws into an SDL3 window; no audio device or hardware AAC / H.264 yet; linux/README.md says what runs and what is stubbed.
 # Configure with an aarch64 glibc compiler (native on the device, or a cross compiler) and a game profile, or the generic host (as android/host/CMakeLists.txt):
 #   cmake -S linux/host -B <build> -G Ninja -DNX_GENERIC_HOST=ON                       (on the device)
 #   cmake -S linux/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=linux/host/aarch64-linux-gnu.cmake -DNX_GENERIC_HOST=ON   (cross)
@@ -53,9 +53,24 @@ set(NSP_C ${ROOT}/dm/peanuts/peanuts_nsp.c ${ROOT}/dm/peanuts/import/nx_nca.c ${
 set_source_files_properties(${NSP_C} PROPERTIES COMPILE_OPTIONS -O2)
 list(APPEND HOST_C ${NSP_C})
 add_subdirectory(${ROOT}/dm/peanuts/rt ${CMAKE_CURRENT_BINARY_DIR}/peanuts_rt)   # the companion runtime (C++)
-# dm/gfx without Metal and without the Vulkan replay (dm/gfx/vk_android is Android's window, AHardwareBuffer and driver loading for now): the NVN front, nn::vi, nvdrv, the CPU
-# texture code. android_stub.c and linux_stub.c answer for the rest
+# dm/gfx without Metal: the NVN front, nn::vi, nvdrv, the CPU texture code, and the NVN → Vulkan replay (dm/gfx/vk_android: libvulkan is opened at run time, the window comes
+# from the front end through vk_android.h's nxhost_window). android_stub.c answers for the rest. -DNX_VULKAN=OFF keeps the headless GPU of linux_stub.c instead
+option(NX_VULKAN "The NVN → Vulkan replay (dm/gfx/vk_android); OFF: a null GPU that draws nothing" ON)
+# SDL3 for the window (front_linux.c) and, where the audio / input code is in, sound and gamepads; OFF or not found: no window (presents are dropped) and no SDL
+option(NXHOST_SDL "Use SDL3 (window, events)" ON)
 file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c)
+if(NX_VULKAN)
+  file(GLOB VKA_C CONFIGURE_DEPENDS ${GFX}/vk_android/*.c)
+  set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)   # the replay's draw path runs per draw, as on Android
+  list(APPEND GFX_C ${VKA_C})   # Lossless Scaling frame generation (vk_android/lsfg, GPL) stays out for now: vka_framegen.c reports "not in this build"
+endif()
+if(NXHOST_SDL)
+  find_package(SDL3 CONFIG)
+  if(NOT SDL3_FOUND)
+    message(WARNING "SDL3 not found (dnf install SDL3-devel): no window, presents are dropped")
+    set(NXHOST_SDL OFF)
+  endif()
+endif()
 
 # libvpx, zstd's decompressor and dav1d, as the Android host builds them
 file(GLOB_RECURSE VPX_C CONFIGURE_DEPENDS ${TP}/libvpx/*.c)
@@ -84,6 +99,10 @@ function(nxhost_linux_common tgt)
   # -rdynamic: crash.c and the thread dumps name host functions through dladdr, which sees only exported symbols in an executable
   target_link_options(${tgt} PRIVATE -rdynamic)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec Threads::Threads m dl z)
+  target_compile_definitions(${tgt} PRIVATE NX_VULKAN=$<BOOL:${NX_VULKAN}> NXHOST_SDL=$<BOOL:${NXHOST_SDL}>)
+  if(NXHOST_SDL)
+    target_link_libraries(${tgt} PRIVATE SDL3::SDL3)
+  endif()
 endfunction()
 
 if(NX_GENERIC_HOST)
