@@ -46,8 +46,8 @@ static int video_start(void) {
     const char *hl = getenv("DM_HEADLESS");
     if (hl && atoi(hl)) { LOG("front end: DM_HEADLESS=1: no window"); return 0; }
     if (!SDL_Init(SDL_INIT_VIDEO)) { LOG("[RED] front end: SDL video: %s: no window, presents are dropped", SDL_GetError()); return 0; }
-    // DM_WINDOW=<w>x<h>: a window of that size instead of fullscreen (a desktop session)
-    int ww = 1280, wh = 720, full = 1; const char *ws = getenv("DM_WINDOW");
+    // DM_WINDOW_SIZE=<w>x<h>: a window of that size instead of fullscreen (a desktop session)
+    int ww = 1280, wh = 720, full = 1; const char *ws = getenv("DM_WINDOW_SIZE");
     if (ws && sscanf(ws, "%dx%d", &ww, &wh) == 2 && ww > 0 && wh > 0) full = 0;
     SDL_WindowFlags fl = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_RESIZABLE);
     g_sdl_win = SDL_CreateWindow("Peanuts", ww, wh, fl);
