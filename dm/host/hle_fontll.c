@@ -25,7 +25,7 @@ static font_eng_t font_eng[FONT_ENG_SLOTS];
 static int font_eng_n;
 static pthread_mutex_t font_eng_mu = PTHREAD_MUTEX_INITIALIZER;   // lock order: an HLE call's own mutex, then font_eng_mu, then hle_thread.c's G
 static pthread_cond_t font_eng_cv;     // made in font_attach: on Android for CLOCK_MONOTONIC, as hle_thread.c's waits (Android's wall clock is set while a game runs)
-#ifdef __ANDROID__
+#ifdef __linux__   // Android and the glibc Linux host
 #define FONT_CLOCK CLOCK_MONOTONIC
 #else
 #define FONT_CLOCK CLOCK_REALTIME      // Apple has no pthread_condattr_setclock
@@ -119,7 +119,7 @@ static void *font_enter_load(void *self, const char *what) { return font_enter(s
 static void font_leave_load(void *e) { font_leave(e, 0); }
 __attribute__((constructor)) static void font_attach(void) {
     pthread_condattr_t a; pthread_condattr_init(&a);
-#ifdef __ANDROID__
+#ifdef __linux__
     pthread_condattr_setclock(&a, FONT_CLOCK);
 #endif
     pthread_cond_init(&font_eng_cv, &a); pthread_condattr_destroy(&a);
