@@ -92,10 +92,10 @@ def make_manager(grid, appid):
         p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         f = p.font()
         f.setBold(True)
-        f.setPixelSize(int(min(w / 5.5, h / 2.2)))
+        f.setPixelSize(int(min(w / (5.5 if kind == 'portrait' else 9), h / 2.2)))
         p.setFont(f)
         p.setPen(QtGui.QColor('#121417'))
-        p.drawText(QtCore.QRect(0, 0, w, h), QtCore.Qt.AlignCenter, 'Peanuts' if kind != 'icon' else 'P')
+        p.drawText(QtCore.QRect(0, 0, w, h), QtCore.Qt.AlignCenter, 'Peanuts\nNative' if kind == 'portrait' else 'Peanuts Native' if kind != 'icon' else 'P')
         p.end()
         path = grid / f'{appid}{suffix}'
         canvas.save(str(path))

@@ -15,6 +15,7 @@ from . import lepton as leptonmod
 
 T_MAP, T_STR, T_INT, T_FLOAT, T_PTR, T_WSTR, T_COLOR, T_U64, T_END, T_I64 = 0, 1, 2, 3, 4, 5, 6, 7, 8, 10
 # ArmadaOS rewrites a shortcut's launch options after Steam starts ("/usr/libexec/armada/armada-game-launch %command% run <id>"): match the end
+MANAGER = 'Peanuts Native'   # the manager's own entry
 RUN = re.compile(r'(?:^|\s)run ([0-9A-Fa-f]{16})\s*$')
 UI = re.compile(r'(?:^|\s)ui\s*$')
 BACKUPS = 5
@@ -207,13 +208,16 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         if t == T_MAP and is_manager(e):
             have_manager = True
             if not manager:
-                changes.append('removed Peanuts')
+                changes.append(f'removed {MANAGER}')
                 continue
+            if get(e, 'AppName') != MANAGER:
+                put(e, 'AppName', MANAGER)
+                changes.append(f'renamed the manager to {MANAGER}')
             if manager_art and not dry_run:
                 art = manager_art(get(e, 'appid') & 0xFFFFFFFF) or {}
                 if art.get('icon') and get(e, 'icon', '') != str(art['icon']):
                     put(e, 'icon', str(art['icon']))
-                    changes.append('updated Peanuts')
+                    changes.append(f'updated {MANAGER}')
         if t == T_MAP and replace_legacy and is_legacy(e):
             changes.append(f'removed the hand-made {get(e, "AppName")}')
             continue
@@ -246,10 +250,10 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         keep.append((T_MAP, b'', new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')))
         changes.append(f'added {w.name}')
     if manager and not have_manager:
-        appid = appid_for(exe_q, 'Peanuts')
+        appid = appid_for(exe_q, MANAGER)
         art = (manager_art(appid) or {}) if manager_art and not dry_run else {}
-        keep.append((T_MAP, b'', new_entry(appid, 'Peanuts', exe_q, start, str(art.get('icon', '')), 'ui')))
-        changes.append('added Peanuts')
+        keep.append((T_MAP, b'', new_entry(appid, MANAGER, exe_q, start, str(art.get('icon', '')), 'ui')))
+        changes.append(f'added {MANAGER}')
     # Steam numbers the entries 0, 1, 2...
     top[0] = (top[0][0], top[0][1], [(t, str(i).encode(), e) for i, (t, _, e) in enumerate(keep)])
     if changes and not dry_run:

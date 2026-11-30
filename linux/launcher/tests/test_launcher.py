@@ -202,10 +202,10 @@ class TestSteam(unittest.TestCase):
         self.other_entry()
         before = (self.cfg / 'shortcuts.vdf').read_bytes()
         ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')])
-        self.assertEqual(ch, ['added Mario', 'added FE', 'added Peanuts'])
+        self.assertEqual(ch, ['added Mario', 'added FE', 'added Peanuts Native'])
         self.assertEqual(len(list(self.cfg.glob('shortcuts.vdf.peanuts-*'))), 1)
         ents = steam.entries(self.cfg)
-        self.assertEqual([(n, t) for _, n, t in ents], [('Foo', None), ('Mario', TID), ('FE', '010055D009F78000'), ('Peanuts', 'ui')])
+        self.assertEqual([(n, t) for _, n, t in ents], [('Foo', None), ('Mario', TID), ('FE', '010055D009F78000'), ('Peanuts Native', 'ui')])
         # again: nothing to do
         self.assertEqual(steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')]), [])
         # one game gone, the other renamed: its app id (and so its artwork and play time) is kept
