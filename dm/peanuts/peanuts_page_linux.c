@@ -1,11 +1,13 @@
 // Peanuts Native, the Linux host's second-screen page (linux/companions/README.md).
 //
-// On Android the page is dev.peanuts.CompanionPresentation: it polls nxhost_peanuts_frame while it shows, draws the frame and sends touches back. The Linux host has
-// no window for it yet (the bottom screen's Wayland client is the next step), so this file is the headless stand-in: with PN_COMPANION_DUMP=<folder> a thread polls
+// On Android the page is dev.peanuts.CompanionPresentation: it polls nxhost_peanuts_frame while it shows, draws the frame and sends touches back. On Linux it is a
+// window on the second screen's Wayland display (peanuts_page_wayland.c; which display: page_display below), and this file is also the headless stand-in, which
+// wins when it is asked for: with PN_COMPANION_DUMP=<folder> a thread polls
 // the frame at the page's own rate, which also keeps the page "shown" for the runtime (peanuts.c rt_thread: a page that asked within 1.5 s), and writes it as PNG:
 //     <folder>/page.png          the newest frame, replaced in place (written beside and renamed)
 //     <folder>/page-<n>.png      every PN_COMPANION_DUMP_EVERY seconds (default 5) when the frame changed since the last one, up to 500 files
-// Without PN_COMPANION_DUMP nothing polls, and the runtime keeps the page hidden (only a module that asked to tick while hidden runs), as on a phone with one screen.
+// With neither a dump nor a display nothing polls, and the runtime keeps the page hidden (only a module that asked to tick while hidden runs), as on a phone with one
+// screen.
 #include "peanuts.h"
 #include <errno.h>
 #include <pthread.h>
@@ -66,11 +68,28 @@ static void *page_thread(void *arg) {
     return NULL;
 }
 
-// Called once by peanuts.c when the runtime was created (weak there: absent in the Android build)
+__attribute__((weak)) int pn_page_wayland_start(const char *display);   // peanuts_page_wayland.c, in a build with libwayland-client
+
+// The Wayland display the page's window goes to: PN_COMPANION_DISPLAY ("off": none), else ArmadaOS's bottom screen when its gamescope runs
+// ($XDG_RUNTIME_DIR/gamescope-secondary, made by armada-bottom-gamescope.service in Game Mode). NULL: none
+static const char *page_display(char *buf, size_t n) {
+    const char *e = getenv("PN_COMPANION_DISPLAY");
+    if (e && *e) return strcmp(e, "off") ? e : NULL;
+    const char *rt = getenv("XDG_RUNTIME_DIR"); struct stat st;
+    if (!rt || !*rt) return NULL;
+    snprintf(buf, n, "%s/gamescope-secondary", rt);
+    return stat(buf, &st) == 0 ? "gamescope-secondary" : NULL;
+}
+
+// Called once by peanuts.c when the runtime was created (weak there: absent in the Android build). One page polls the frame: the PNG dump when it is asked
+// for, else the window
 void pn_page_linux_start(void) {
     const char *d = getenv("PN_COMPANION_DUMP");
     if (!d || !*d) {
-        fprintf(stderr, "peanuts: companion page: no second-screen window on this host yet; set PN_COMPANION_DUMP=<folder> to save its frames as PNG\n");
+        char buf[600]; const char *disp = page_display(buf, sizeof buf);
+        if (disp && pn_page_wayland_start && pn_page_wayland_start(disp)) return;
+        fprintf(stderr, "peanuts: companion page: %s; set PN_COMPANION_DISPLAY=<Wayland display> for a window, or PN_COMPANION_DUMP=<folder> to save its frames as PNG\n",
+                !pn_page_wayland_start ? "this build has no Wayland window" : disp ? "the window did not start" : "no second screen found (no gamescope-secondary)");
         return;
     }
     snprintf(g_dir, sizeof g_dir, "%s", d);

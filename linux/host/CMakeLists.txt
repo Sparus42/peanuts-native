@@ -95,6 +95,30 @@ if(NX_VULKAN)
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)   # the replay's draw path runs per draw, as on Android
   list(APPEND GFX_C ${VKA_C})   # Lossless Scaling frame generation (vk_android/lsfg, GPL) stays out for now: vka_framegen.c reports "not in this build"
 endif()
+# The companion's second-screen window (dm/peanuts/peanuts_page_wayland.c): a plain Wayland client (libwayland-client, xdg-shell, wl_shm) on a display of its own,
+# ArmadaOS's bottom-screen gamescope. Needs wayland-devel and wayland-protocols-devel (Debian / Ubuntu: libwayland-dev, wayland-protocols); OFF or not found: the page
+# can still be saved as PNG (PN_COMPANION_DUMP)
+option(NXHOST_COMPANION_WINDOW "The companion's Wayland window on the second screen" ON)
+if(NXHOST_COMPANION_WINDOW)
+  find_program(WAYLAND_SCANNER wayland-scanner)
+  find_path(WAYLAND_CLIENT_INCLUDE wayland-client.h)
+  find_library(WAYLAND_CLIENT_LIB wayland-client)
+  find_file(XDG_SHELL_XML xdg-shell.xml PATHS /usr/share/wayland-protocols/stable/xdg-shell /usr/local/share/wayland-protocols/stable/xdg-shell NO_CMAKE_FIND_ROOT_PATH)
+  if(WAYLAND_SCANNER AND WAYLAND_CLIENT_INCLUDE AND WAYLAND_CLIENT_LIB AND XDG_SHELL_XML)
+    set(XDG_GEN ${GEN}/wayland)
+    file(MAKE_DIRECTORY ${XDG_GEN})
+    add_custom_command(OUTPUT ${XDG_GEN}/xdg-shell-client-protocol.h ${XDG_GEN}/xdg-shell-protocol.c
+      COMMAND ${WAYLAND_SCANNER} client-header ${XDG_SHELL_XML} ${XDG_GEN}/xdg-shell-client-protocol.h
+      COMMAND ${WAYLAND_SCANNER} private-code ${XDG_SHELL_XML} ${XDG_GEN}/xdg-shell-protocol.c
+      DEPENDS ${XDG_SHELL_XML} COMMENT "xdg-shell client protocol")
+    set(COMPANION_WINDOW_C ${ROOT}/dm/peanuts/peanuts_page_wayland.c ${XDG_GEN}/xdg-shell-protocol.c ${XDG_GEN}/xdg-shell-client-protocol.h)
+    set_source_files_properties(${ROOT}/dm/peanuts/peanuts_page_wayland.c PROPERTIES INCLUDE_DIRECTORIES "${XDG_GEN};${WAYLAND_CLIENT_INCLUDE}")
+    list(APPEND HOST_C ${COMPANION_WINDOW_C})
+  else()
+    message(WARNING "wayland-client, wayland-scanner or xdg-shell.xml not found (dnf install wayland-devel wayland-protocols-devel): no companion window")
+    set(NXHOST_COMPANION_WINDOW OFF)
+  endif()
+endif()
 
 # libvpx, zstd's decompressor and dav1d, as the Android host builds them
 file(GLOB_RECURSE VPX_C CONFIGURE_DEPENDS ${TP}/libvpx/*.c)
@@ -126,6 +150,9 @@ function(nxhost_linux_common tgt)
   target_compile_definitions(${tgt} PRIVATE NX_VULKAN=$<BOOL:${NX_VULKAN}> NXHOST_SDL=$<BOOL:${NXHOST_SDL}> NXHOST_FFMPEG=$<BOOL:${NXHOST_FFMPEG}>)
   if(NXHOST_SDL)
     target_link_libraries(${tgt} PRIVATE SDL3::SDL3)
+  endif()
+  if(NXHOST_COMPANION_WINDOW)
+    target_link_libraries(${tgt} PRIVATE ${WAYLAND_CLIENT_LIB})
   endif()
   if(NXHOST_FFMPEG)
     target_include_directories(${tgt} PRIVATE ${FFMPEG_INCLUDE})

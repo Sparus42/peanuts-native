@@ -67,5 +67,5 @@ Built with SDL3 (`NXHOST_SDL`, default on; Fedora `SDL3-devel`) and FFmpeg's hea
 | Audio output | SDL3 stream per output (PipeWire on ArmadaOS), silent sink when the device is lost or `DM_AUDIO=0` (`hle_audio.c`) | AAudio | done |
 | AAC, H.264 | FFmpeg's libavcodec, opened at run time (`dm/host/linux/av_ffmpeg.c`); `DM_AVC_DECODER=h264_v4l2m2m` tries the Iris hardware decoder | AMediaCodec | done |
 | Input | SDL3 gamepads, keyboard, controller gyroscope and rumble, through the Android launcher's input path (`dm/host/linux/input_sdl.c`) | Android key events | touchscreens |
-| Companion second screen | runtime ticks; no window: `PN_COMPANION_DUMP` saves the page as PNG ([companions/README.md](companions/README.md)) | `dev.peanuts.CompanionPresentation` | a Wayland client of ArmadaOS's bottom-screen gamescope |
+| Companion second screen | a Wayland window on ArmadaOS's bottom-screen gamescope, with touch; or PNG files ([companions/README.md](companions/README.md)) | `dev.peanuts.CompanionPresentation` | haptics, controller focus mode |
 | Local wireless (co-op) | off (`NX_COOP_VENDOR=0`) | vendored module | build the module in |
