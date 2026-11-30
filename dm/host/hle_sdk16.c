@@ -134,6 +134,14 @@ static font_t font_first(const char *env, const char *file, const char *fallback
 #define SYSTEM_FONT_SC "/system/fonts/NotoSansSC-Regular.ttf:/system/fonts/NotoSansHans-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
 #define SYSTEM_FONT_TC "/system/fonts/NotoSansTC-Regular.ttf:/system/fonts/NotoSansHant-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
 #define SYSTEM_FONT_KR "/system/fonts/NotoSansKR-Regular.ttf:/system/fonts/NotoSansKorean-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
+#elif defined(__linux__)   // the glibc Linux host: the distribution's static (not variable) Latin TrueType fonts, Fedora / ArmadaOS paths first, then Debian / Arch. Their CJK fonts
+// are CFF collections (.ttc), which the host cannot serve: types 1-4 fall back to the standard font unless DM_FONT_DIR has cjk_*.ttf
+#define SYSTEM_FONT "/usr/share/fonts/google-noto/NotoSans-Regular.ttf:/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf:/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf:" \
+                    "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf:/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf:/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:" \
+                    "/usr/share/fonts/noto/NotoSans-Regular.ttf:/usr/share/fonts/TTF/DejaVuSans.ttf"
+#define SYSTEM_FONT_SC NULL
+#define SYSTEM_FONT_TC NULL
+#define SYSTEM_FONT_KR NULL
 #else
 #define SYSTEM_FONT "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"   // has the CJK characters itself
 #define SYSTEM_FONT_SC NULL
