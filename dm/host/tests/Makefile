@@ -790,3 +790,23 @@ peanuts-host: peanuts-audren-svc
 $(B)/t_peanuts_audren_svc: t_peanuts_audren_svc.c ../hle_audren_svc.c ../hle_sf.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Wno-unused-function -fsanitize=address,undefined $(PN_ASIF) -D_GNU_SOURCE -I.. $(GINC) -o $@ t_peanuts_audren_svc.c -lpthread -lm
 # PEANUTS end
+# t_linux_tp: the guest thread slot word of an arm64 glibc host (../plat/plat_linux_tp.c) at tpidr_el0 + 0x10, where --target android modules read it; needs no GAME.
+# LINUX_CC: an aarch64 glibc compiler (default aarch64-linux-gnu-gcc; on an arm64 Linux machine, CC=gcc). On another architecture qemu-aarch64 runs the tests
+LINUX_CC ?= $(if $(filter aarch64,$(shell uname -m)),cc,aarch64-linux-gnu-gcc)
+LINUX_RUN ?= $(if $(filter aarch64,$(shell uname -m)),,qemu-aarch64 -L $(or $(wildcard /usr/aarch64-linux-gnu),/))
+LB = $(B)/linux-tp
+.PHONY: linux-tp
+linux-tp: $(LB)/t_linux_tp $(LB)/t_linux_tp_bad $(LB)/t_linux_tp_dl.so
+	cd $(LB) && LD_LIBRARY_PATH=. $(LINUX_RUN) ./t_linux_tp ./t_linux_tp_dl.so
+	cd $(LB) && LD_LIBRARY_PATH=. $(LINUX_RUN) ./t_linux_tp_bad --expect-misplaced
+$(LB):
+	mkdir -p $@
+$(LB)/t_linux_tp_lib.so: t_linux_tp_lib.c | $(LB)
+	$(LINUX_CC) -O1 -Wall -fPIC -shared -o $@ $<
+$(LB)/t_linux_tp_dl.so: t_linux_tp_lib.c | $(LB)
+	$(LINUX_CC) -O1 -Wall -fPIC -shared -DDL_TP -o $@ $<
+# plat_linux_tp.c goes first on the link line, as in the host executable
+$(LB)/t_linux_tp: ../plat/plat_linux_tp.c t_linux_tp.c $(LB)/t_linux_tp_lib.so | $(LB)
+	$(LINUX_CC) -O1 -g -Wall -o $@ ../plat/plat_linux_tp.c t_linux_tp.c -L$(LB) -l:t_linux_tp_lib.so -ldl -lpthread
+$(LB)/t_linux_tp_bad: t_linux_tp_first.c ../plat/plat_linux_tp.c t_linux_tp.c $(LB)/t_linux_tp_lib.so | $(LB)
+	$(LINUX_CC) -O1 -g -Wall -o $@ t_linux_tp_first.c ../plat/plat_linux_tp.c t_linux_tp.c -L$(LB) -l:t_linux_tp_lib.so -ldl -lpthread
