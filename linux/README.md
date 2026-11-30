@@ -11,10 +11,10 @@ On the device (needs gcc or clang, CMake, Ninja, Python 3, zlib headers):
 ```
 cmake -S linux/host -B build-linux -G Ninja -DNX_GENERIC_HOST=ON      # or -DGAME=<title ID>
 cmake --build build-linux                                               # nxhost
-cmake --build build-linux --target nxhost_plat_test                     # platform checks, no game
+cmake --build build-linux --target nxhost_plat_check                    # platform checks, no game
 ```
 
-From an x86_64 Debian / Ubuntu machine: install `gcc-aarch64-linux-gnu g++-aarch64-linux-gnu zlib1g-dev:arm64` (arm64 multiarch) and add `-DCMAKE_TOOLCHAIN_FILE=linux/host/aarch64-linux-gnu.cmake`. The checks run under `qemu-aarch64 -L /usr/aarch64-linux-gnu` too, except the kernel copies (`process_vm_readv`), which qemu-user does not carry over.
+From an x86_64 Debian / Ubuntu machine: install `gcc-aarch64-linux-gnu g++-aarch64-linux-gnu zlib1g-dev:arm64` (arm64 multiarch) and add `-DCMAKE_TOOLCHAIN_FILE=linux/host/aarch64-linux-gnu.cmake`, plus `-DNX_TEST_RUNNER="qemu-aarch64;-L;/usr/aarch64-linux-gnu"` for the checks. The checks run under `qemu-aarch64 -L /usr/aarch64-linux-gnu` too, except the kernel write copy (`process_vm_writev`), which qemu-user does not implement: the test skips it there.
 
 ## Run
 
@@ -22,7 +22,7 @@ As the Android host's `nxhost_main`: `nxhost <pack dir> [mod...] [-- game argume
 
 ## How it differs from the Android host
 
-- **Guest thread slot.** Rewritten code loads its slot block from `[tpidr_el0 + 0x10]`, which is Bionic's `TLS_SLOT_APP`. On glibc arm64 that word is where the executable's static TLS block starts: the 16-byte TCB comes first, then the block, when its alignment is 16 or less. `plat_linux.c` defines the first thread-local of the executable (`g_tls_app`, in `.tdata`, in the first object linked), so the same packs work on both hosts. `plat_slots_init` dies if the link moved it. Because of this, `nxhost` must be an executable, not a shared library.
+- **Guest thread slot.** Rewritten code loads its slot block from `[tpidr_el0 + 0x10]`, which is Bionic's `TLS_SLOT_APP`. On glibc arm64 that word is where the executable's static TLS block starts: the 16-byte TCB comes first, then the block, when its alignment is 16 or less. `plat_linux.c` defines the first thread-local of the executable (`g_tls_app`, in `.tdata`, in the first object linked), so the same packs work on both hosts. `linux/host/check_tls.py` fails the build if the link moved it, and `plat_slots_init` dies at start-up if it is moved anyway. [android/PORTING.md](../android/PORTING.md) has the details and the test results. Because of this, `nxhost` must be an executable, not a shared library.
 - **Thread IDs of other threads.** These use `pthread_gettid_np` (glibc 2.42+), looked up at run time. Older glibc gives 0, and every current caller only asks about itself.
 - **Stack range.** glibc already leaves out the guard page.
 - **Device model.** This is read from the device tree, then from DMI.

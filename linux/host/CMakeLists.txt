@@ -111,11 +111,33 @@ else()
   target_include_directories(nxhost PRIVATE ${GEN}/${GAME})
 endif()
 nxhost_linux_common(nxhost)
+# A link that moved the guest thread slot fails here, not at the first start
+add_custom_command(TARGET nxhost POST_BUILD COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_tls.py $<TARGET_FILE:nxhost> VERBATIM)
 
-# nxhost_plat_test: the platform layer's own checks (linux/host/tests/t_plat_linux.c), no game needed. plat_linux.c first, as in nxhost
-add_executable(nxhost_plat_test EXCLUDE_FROM_ALL ${HOST}/plat/plat_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_plat_linux.c)
+# nxhost_plat_test: the platform layer's own checks (linux/host/tests/t_plat_linux.c), no game needed. plat_linux.c first, as in nxhost. It links a library with
+# initial-exec TLS at start-up and dlopens one with 64-aligned TLS; nxhost_plat_test_bad links another thread-local first, which the run-time check must catch.
+# nxhost_plat_check builds and runs them all (under qemu-aarch64 when cross-compiling: -DNX_TEST_RUNNER="qemu-aarch64;-L;/usr/aarch64-linux-gnu")
 get_target_property(NXHOST_INC nxhost INCLUDE_DIRECTORIES)
-target_include_directories(nxhost_plat_test PRIVATE ${NXHOST_INC})
-target_compile_definitions(nxhost_plat_test PRIVATE _GNU_SOURCE)
-target_compile_options(nxhost_plat_test PRIVATE -O1 -g -Wall -Wno-format)
-target_link_libraries(nxhost_plat_test PRIVATE Threads::Threads dl)
+add_library(t_plat_linux_lib SHARED EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_plat_linux_lib.c)
+add_library(t_plat_linux_dl MODULE EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_plat_linux_lib.c)
+target_compile_definitions(t_plat_linux_dl PRIVATE DL_TP)
+set_target_properties(t_plat_linux_dl PROPERTIES PREFIX "lib")
+foreach(t nxhost_plat_test nxhost_plat_test_bad)
+  if(t STREQUAL "nxhost_plat_test_bad")
+    add_executable(${t} EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_plat_linux_first.c ${HOST}/plat/plat_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_plat_linux.c)
+  else()
+    add_executable(${t} EXCLUDE_FROM_ALL ${HOST}/plat/plat_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_plat_linux.c)
+  endif()
+  target_include_directories(${t} PRIVATE ${NXHOST_INC})
+  target_compile_definitions(${t} PRIVATE _GNU_SOURCE)
+  target_compile_options(${t} PRIVATE -O1 -g -Wall -Wno-format)
+  target_link_libraries(${t} PRIVATE t_plat_linux_lib Threads::Threads dl)
+endforeach()
+add_dependencies(nxhost_plat_test t_plat_linux_dl)
+set(NX_TEST_RUNNER "" CACHE STRING "What runs the tests' aarch64 executables (empty on the device; qemu-aarch64;-L;<sysroot> when cross-compiling)")
+add_custom_target(nxhost_plat_check
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_tls.py $<TARGET_FILE:nxhost_plat_test>
+  COMMAND ${CMAKE_COMMAND} -E env LD_LIBRARY_PATH=$<TARGET_FILE_DIR:t_plat_linux_lib> ${NX_TEST_RUNNER} $<TARGET_FILE:nxhost_plat_test> $<TARGET_FILE:t_plat_linux_dl>
+  COMMAND ${CMAKE_COMMAND} -E env LD_LIBRARY_PATH=$<TARGET_FILE_DIR:t_plat_linux_lib> ${NX_TEST_RUNNER} $<TARGET_FILE:nxhost_plat_test_bad> --expect-misplaced
+  DEPENDS nxhost_plat_test nxhost_plat_test_bad t_plat_linux_dl
+  COMMAND_EXPAND_LISTS VERBATIM)

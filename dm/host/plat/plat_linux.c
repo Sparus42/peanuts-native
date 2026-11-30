@@ -204,7 +204,8 @@ void plat_ptrmap_remove(plat_ptrmap_t *m, const void *k) {
 // (dtv, private) and the executable's static TLS block starts right after it, at tpidr_el0 + 16, when the block's alignment is 16 or less. So the slot is the executable's first
 // thread-local word: g_tls_app below, forced into .tdata (which the linker places ahead of .tbss) and in the first object linked (linux/host/CMakeLists.txt lists this file first).
 // The same packs then run on both hosts. plat_slots_init checks the offset on the first thread and dies if the link put anything else there (an aligned(32) thread-local, another
-// .tdata object first, a shared-library build): a wrong offset would have the guest's x18 and TLS read and written in some other variable.
+// .tdata object first, a shared-library build): a wrong offset would have the guest's x18 and TLS read and written in some other variable. The build checks the same thing
+// before that (linux/host/check_tls.py: g_tls_app at TLS offset 0, PT_TLS aligned to 16 or less), and nxhost_plat_test_bad shows the run-time check catching a bad link.
 #define TLS_SLOT_APP 2
 #define SLOTS_MAGIC 0x4e58534c4f545321ull   // "NXSLOTS!"
 __attribute__((section(".tdata"), aligned(8), used)) __thread void *g_tls_app;
@@ -212,8 +213,9 @@ typedef struct { plat_slots_t s; uint64_t magic; } slots_block;
 static pthread_key_t g_slots_key; static pthread_once_t g_slots_once = PTHREAD_ONCE_INIT;
 static void **tcb(void) { void **tp; __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp)); return tp; }
 static void slots_free(void *p) { void **tp = tcb(); if (tp[TLS_SLOT_APP] == p) tp[TLS_SLOT_APP] = NULL; free(p); }
+int plat_linux_slot_placed(void) { return (void *)&tcb()[TLS_SLOT_APP] == (void *)&g_tls_app; }   // linux/host/tests/t_plat_linux.c, and below
 static void slots_key_init(void) {
-    if ((void *)&tcb()[TLS_SLOT_APP] != (void *)&g_tls_app)
+    if (!plat_linux_slot_placed())
         die("[RED] thread slot: the executable's first thread-local word is at tpidr_el0 + %#lx, not + 0x10 (link plat_linux.c first, keep thread-locals aligned to 16 or less, build an executable)",
             (unsigned long)((uintptr_t)&g_tls_app - (uintptr_t)tcb()));
     if (pthread_key_create(&g_slots_key, slots_free)) die("cannot create the thread slot key");
