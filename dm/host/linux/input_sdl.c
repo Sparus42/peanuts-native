@@ -13,8 +13,7 @@
 // (uhid, 28de:12f0 "Generic Steam Controller", a hidraw node the user may read) for Steam Input; Steam's virtual pad carries no motion. deck_imu_thread reads that hidraw
 // alongside Steam (hidraw gives each reader every report) and feeds its accelerometer and gyroscope to the built-in pad's player (the first 28de:11ff pad). Deck report 0x09:
 // int16 accelerometer x, y, z at bytes 24, 26, 28 (16384 = 1 G) and gyroscope at 30, 32, 34 (32768 = 2000 °/s), in the frame Android's controllers use (x right, y to the top
-// edge, z out of the face), so they go to nxhost_input_motion as they are. Off by default: on the Thor
-// controls go through Steam Input, whose gyro bindings (gyro to stick or mouse) would apply on top of this. DM_DECK_IMU=1 turns it on, DM_DECK_IMU=<path> names the hidraw node.
+// edge, z out of the face), so they go to nxhost_input_motion as they are. DM_DECK_IMU=0 leaves it off; DM_DECK_IMU=<path> names the hidraw node.
 // The keyboard is one more pad (KEYBOARD_DEVICE): arrows for the D-pad, X / Z / S / A for A / B / X / Y as a Switch places them, Q / W for L / R, 1 / 2 for ZL / ZR, Enter for
 // Plus, Backspace for Minus; DM_KEYBOARD=0 leaves it out.
 #include "../dm.h"
@@ -157,7 +156,7 @@ static void *deck_imu_thread(void *arg) {
     (void)arg; plat_thread_set_name("dm deck imu");
     const char *e = getenv("DM_DECK_IMU"); char path[64]; int logged_none = 0;
     for (;;) {
-        int have = *e == '/' ? (snprintf(path, sizeof path, "%s", e), 1) : deck_hidraw(path, sizeof path);
+        int have = e && *e == '/' ? (snprintf(path, sizeof path, "%s", e), 1) : deck_hidraw(path, sizeof path);
         int fd = have ? open(path, O_RDONLY | O_CLOEXEC) : -1;
         if (fd < 0) {
             if (!logged_none++) LOG("input: no Steam Deck–format IMU (%s%s): the handheld's gyroscope is not read", have ? path : "no Valve hidraw", have ? strerror(errno) : "");
@@ -182,7 +181,7 @@ static void *deck_imu_thread(void *arg) {
     return NULL;
 }
 static void deck_imu_start(void) {
-    const char *e = getenv("DM_DECK_IMU"); if (!e || !*e || !strcmp(e, "0")) return;   // opt-in: motion is Steam Input's by default (its gyro bindings would otherwise apply twice)
+    const char *e = getenv("DM_DECK_IMU"); if (e && !strcmp(e, "0")) return;
     pthread_t t; if (!pthread_create(&t, NULL, deck_imu_thread, NULL)) pthread_detach(t);
 }
 
