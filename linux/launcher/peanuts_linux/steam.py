@@ -129,6 +129,12 @@ def peanuts_tid(entry):
     return m.group(1).upper() if m and Path(exe).name in ('peanuts', 'peanuts.sh') else None
 
 
+def is_legacy(entry):
+    """A shortcut made by hand before the manager (named "Peanuts: <game>", running a shell script): a sync replaces it with its own"""
+    exe = (get(entry, 'Exe', '') or '').strip('"')
+    return (get(entry, 'AppName', '') or '').startswith('Peanuts: ') and exe.endswith('.sh') and Path(exe).name not in ('peanuts', 'peanuts.sh')
+
+
 def is_manager(entry):
     exe = (get(entry, 'Exe', '') or '').strip('"')
     return Path(exe).name in ('peanuts', 'peanuts.sh') and (get(entry, 'LaunchOptions', '') or '').strip() == 'ui'
@@ -180,9 +186,9 @@ class Wanted:
         self.tid, self.name, self.art = tid.upper(), name, art or {}
 
 
-def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False):
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=True):
     """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
-    writes artwork into config/grid. Returns a list of what changed ('added X', 'updated X', 'removed X')"""
+    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy). Returns a list of what changed ('added X', 'updated X', 'removed X')"""
     config = Path(config)
     path = config / 'shortcuts.vdf'
     top = load(path)
@@ -201,6 +207,9 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False):
             if not manager:
                 changes.append('removed Peanuts')
                 continue
+        if t == T_MAP and replace_legacy and is_legacy(e):
+            changes.append(f'removed the hand-made {get(e, "AppName")}')
+            continue
         if tid is None:
             keep.append((t, k, e))
             continue

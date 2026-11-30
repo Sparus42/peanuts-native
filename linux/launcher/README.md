@@ -60,7 +60,7 @@ Everything the manager writes is under `~/.local/share/peanuts` (`PEANUTS_DATA`)
 
 `shortcuts.vdf` is Steam's binary key-value file. A sync changes only the entries whose launch options are `run <title ID>` (and the manager's, `ui`), keeps every
 field it does not set and every other shortcut as it was, and copies the file to `shortcuts.vdf.peanuts-<time>` first (the last 5 are kept). A renamed game keeps
-its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. Steam reads
+its app id, so its artwork and play time stay. Shortcuts made by hand before the manager (named `Peanuts: <game>`, running a `.sh` script) are removed by a sync, which adds its own in their place. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. Steam reads
 shortcuts when it starts, so a change shows after **Restart Steam** (in Game Mode that restarts the session, about 20 s). Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 

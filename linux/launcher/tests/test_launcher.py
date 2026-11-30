@@ -219,6 +219,14 @@ class TestSteam(unittest.TestCase):
         top0 = steam.parse(before)[0]
         self.assertEqual(steam.serialize(top[0][2][0][2]), steam.serialize(top0[0][2][0][2]))
 
+    def test_hand_made_replaced(self):
+        legacy = steam.new_entry(steam.appid_for('"/home/x/launch-smb.sh"', 'Peanuts: Super Mario 3D World'), 'Peanuts: Super Mario 3D World',
+                                 '"/home/x/launch-smb.sh"', '"/home/x/"', '', '')
+        (self.cfg / 'shortcuts.vdf').write_bytes(steam.serialize([(steam.T_MAP, b'shortcuts', [(steam.T_MAP, b'0', legacy)])]))
+        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
+        self.assertEqual(ch, ['removed the hand-made Peanuts: Super Mario 3D World', 'added Mario'])
+        self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
+
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
         self.assertEqual(ch, ['added Mario'])

@@ -55,8 +55,8 @@ def setup_files(dirs, lepton, log=print):
     return done
 
 
-def environment(game, settings, dirs, lepton, host_dir, log=print):
-    """(argv, env, problems) for a ready game"""
+def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
+    """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made"""
     p = game.pack
     gf = game.game_file(settings.game(game.title_id).get('game'))
     if p is None or gf is None:
@@ -65,13 +65,14 @@ def environment(game, settings, dirs, lepton, host_dir, log=print):
     save_id = p.application or game.title_id
     env = {
         'DM_ROMFS': p.romfs_spec(gf),
-        'DM_SAVE': str(first_save(dirs, lepton, save_id, log)),
-        'DM_TEMP': str(_mk(dirs.temp / game.title_id)),
-        'DM_ROOT': str(_mk(dirs.sysroot)),
+        'DM_SAVE': str(first_save(dirs, lepton, save_id, log) if prepare else dirs.save(save_id)),
+        'DM_TEMP': str(_mk(dirs.temp / game.title_id) if prepare else dirs.temp / game.title_id),
+        'DM_ROOT': str(_mk(dirs.sysroot) if prepare else dirs.sysroot),
         'DM_CTL': str(dirs.root / 'ctl' / f'{game.title_id}.txt'),
     }
     links = p.aoc_links(gf, problems)
-    problems += packmod.make_links(dirs.aoc / game.title_id, links)
+    if prepare:
+        problems += packmod.make_links(dirs.aoc / game.title_id, links)
     env['DM_AOC_DIR'] = str(dirs.aoc / game.title_id)
     if (dirs.fonts / 'standard.ttf').is_file():
         env['DM_FONT_DIR'] = str(dirs.fonts)
@@ -79,8 +80,9 @@ def environment(game, settings, dirs, lepton, host_dir, log=print):
         problems.append('no firmware fonts (peanuts setup copies them from Lepton): the host uses the system font, Latin only')
     env.update(hostmod.profile_files(host_dir, game.title_id))
     env['DM_BUILD_COMMIT'] = host_dir.name
-    _mk(Path(env['DM_CTL']).parent)
-    Path(env['DM_CTL']).write_text('')
+    if prepare:
+        _mk(Path(env['DM_CTL']).parent)
+        Path(env['DM_CTL']).write_text('')
     for line in settings.game(game.title_id).get('env', []):
         k, eq, v = line.partition('=')
         if eq and k.strip():

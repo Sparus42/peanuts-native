@@ -107,7 +107,7 @@ def cmd_env(args):
     if hd is None:
         print('no host built yet', file=sys.stderr)
         return 1
-    argv, env, problems = runmod.environment(g, s, d, lp, hd, log=lambda m: print(m, file=sys.stderr))
+    argv, env, problems = runmod.environment(g, s, d, lp, hd, log=lambda m: print(m, file=sys.stderr), prepare=False)
     for k in sorted(env):
         print(f'{k}={env[k]}')
     print(' '.join(argv))

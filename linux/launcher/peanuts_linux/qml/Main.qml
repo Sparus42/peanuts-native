@@ -36,6 +36,11 @@ ApplicationWindow {
         anchors.fill: parent
         initialItem: libraryPage
         focus: true
+        // a quick fade: a sliding page left the last one's edge on screen mid-move
+        pushEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        pushExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 120 } }
+        popEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        popExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 120 } }
     }
 
     // ---- the library ----
