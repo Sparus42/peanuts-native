@@ -28,7 +28,7 @@
 #define POLL_MS 33        // as CompanionPresentation
 #define MAX_FINGERS 10
 
-typedef struct { struct wl_buffer *wb; uint32_t *px; size_t len; int busy; } buf_t;
+typedef struct { struct wl_shm_pool *pool; struct wl_buffer *wb; uint32_t *px; size_t len; int w, h, busy; } buf_t;
 typedef struct { int32_t id; double x, y; int down; } finger_t;
 
 typedef struct {
@@ -61,6 +61,7 @@ static const struct wl_buffer_listener buf_listener = {.release = buf_release};
 
 static void buf_free(buf_t *b) {
     if (b->wb) wl_buffer_destroy(b->wb);
+    if (b->pool) wl_shm_pool_destroy(b->pool);
     if (b->px) munmap(b->px, b->len);
     memset(b, 0, sizeof *b);
 }
@@ -71,13 +72,17 @@ static int buf_make(page_t *p, buf_t *b, int w, int h) {
     if (fd < 0 || ftruncate(fd, (off_t)len)) { if (fd >= 0) close(fd); return 0; }
     void *px = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (px == MAP_FAILED) { close(fd); return 0; }
-    struct wl_shm_pool *pool = wl_shm_create_pool(p->shm, fd, (int32_t)len);
-    b->wb = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4, WL_SHM_FORMAT_XRGB8888);   // XRGB8888 is the format every compositor must take
-    wl_shm_pool_destroy(pool);
+    b->pool = wl_shm_create_pool(p->shm, fd, (int32_t)len);
     close(fd);
-    b->px = px; b->len = len; b->busy = 0;
-    wl_buffer_add_listener(b->wb, &buf_listener, b);
+    b->px = px; b->len = len; b->w = w; b->h = h; b->busy = 0;
     return 1;
+}
+// A new wl_buffer over the buffer's memory for each commit, the last one destroyed: gamescope keeps the texture it made from a wl_shm buffer for as long as
+// that wl_buffer lives, so a reused one showed its first contents again on every commit (with two buffers, the page's first frame, a blank, every other frame)
+static void buf_renew(buf_t *b) {
+    if (b->wb) wl_buffer_destroy(b->wb);
+    b->wb = wl_shm_pool_create_buffer(b->pool, 0, b->w, b->h, b->w * 4, WL_SHM_FORMAT_XRGB8888);   // XRGB8888 is the format every compositor must take
+    wl_buffer_add_listener(b->wb, &buf_listener, b);
 }
 
 // ---- the panel's size and touches ----
@@ -214,6 +219,7 @@ static int page_frame(page_t *p) {
     if (!nxhost_peanuts_frame(p->rgba, w, h)) return 1;
     const uint8_t *s = p->rgba; uint32_t *d = b->px;
     for (size_t i = 0, n = (size_t)w * h; i < n; i++, s += 4) d[i] = 0xff000000u | (uint32_t)s[0] << 16 | (uint32_t)s[1] << 8 | s[2];
+    buf_renew(b);
     wl_surface_attach(p->surf, b->wb, 0, 0);
     wl_surface_damage_buffer(p->surf, 0, 0, w, h);
     wl_surface_commit(p->surf);
