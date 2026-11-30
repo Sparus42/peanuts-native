@@ -14,7 +14,9 @@ from pathlib import Path
 from . import lepton as leptonmod
 
 T_MAP, T_STR, T_INT, T_FLOAT, T_PTR, T_WSTR, T_COLOR, T_U64, T_END, T_I64 = 0, 1, 2, 3, 4, 5, 6, 7, 8, 10
-RUN = re.compile(r'^run ([0-9A-Fa-f]{16})$')
+# ArmadaOS rewrites a shortcut's launch options after Steam starts ("/usr/libexec/armada/armada-game-launch %command% run <id>"): match the end
+RUN = re.compile(r'(?:^|\s)run ([0-9A-Fa-f]{16})\s*$')
+UI = re.compile(r'(?:^|\s)ui\s*$')
 BACKUPS = 5
 
 
@@ -124,7 +126,7 @@ def new_entry(appid, name, exe, start, icon, options):
 
 def peanuts_tid(entry):
     """The title ID a Peanuts entry runs, else None"""
-    m = RUN.match(get(entry, 'LaunchOptions', '') or '')
+    m = RUN.search(get(entry, 'LaunchOptions', '') or '')
     exe = (get(entry, 'Exe', '') or '').strip('"')
     return m.group(1).upper() if m and Path(exe).name in ('peanuts', 'peanuts.sh') else None
 
@@ -137,7 +139,7 @@ def is_legacy(entry):
 
 def is_manager(entry):
     exe = (get(entry, 'Exe', '') or '').strip('"')
-    return Path(exe).name in ('peanuts', 'peanuts.sh') and (get(entry, 'LaunchOptions', '') or '').strip() == 'ui'
+    return Path(exe).name in ('peanuts', 'peanuts.sh') and bool(UI.search(get(entry, 'LaunchOptions', '') or ''))
 
 
 # ---- where Steam keeps them ----

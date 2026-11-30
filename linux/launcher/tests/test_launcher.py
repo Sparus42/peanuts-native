@@ -227,6 +227,18 @@ class TestSteam(unittest.TestCase):
         self.assertEqual(ch, ['removed the hand-made Peanuts: Super Mario 3D World', 'added Mario'])
         self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
 
+    def test_armada_launch_prefix(self):
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')])
+        top = steam.load(self.cfg / 'shortcuts.vdf')
+        for t, k, e in top[0][2]:   # what ArmadaOS makes of them after Steam starts, with lower-case keys
+            opts = steam.get(e, 'LaunchOptions')
+            e[:] = [(et, ek.lower(), ev) for et, ek, ev in e]
+            steam.put(e, 'launchoptions', '/usr/libexec/armada/armada-game-launch %command% ' + opts)
+        steam.write(self.cfg / 'shortcuts.vdf', top)
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')]), [])
+        self.assertEqual([t for _, _, t in steam.entries(self.cfg)], [TID, 'ui'])
+        self.assertTrue(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'LaunchOptions').startswith('/usr/libexec/armada/'))
+
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
         self.assertEqual(ch, ['added Mario'])
