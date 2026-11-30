@@ -8,7 +8,7 @@
 //   unset, empty, "system"  the system libvulkan.so, as before
 // DM_VK_HOOKDIR overrides where the hook libraries are (by default the folder libnxhost.so was loaded from, inside the APK). Restart only (vka_ctl.c g_restart).
 // A driver that fails to load falls back to the system one, with a [RED] line saying why.
-#if defined(__ANDROID__)
+#if defined(__linux__)   // Android and glibc Linux (linux/host)
 #include "vka.h"
 #include <ctype.h>
 #include <dlfcn.h>
@@ -87,6 +87,11 @@ void vka_driver_notes(void) { if (g_ubwc_note[0]) { VLOG("%s", g_ubwc_note); g_u
 static void *driver_open(void) {
     const char *drv = getenv("DM_VK_DRIVER");
     if (!drv || !*drv || !strcmp(drv, "system")) return NULL;
+#if !defined(__ANDROID__)
+    // glibc Linux: libadrenotools is Bionic's linker namespaces and is not built. The Vulkan loader picks the driver itself: VK_DRIVER_FILES=<icd.json> names another Mesa build
+    VRED("DM_VK_DRIVER=%s: not on the Linux host (set VK_DRIVER_FILES to the driver's ICD json instead): the system driver is used", drv);
+    return NULL;
+#endif
     char dir[1024], name[256];
     size_t l = strlen(drv);
     if (l > 3 && !strcmp(drv + l - 3, ".so")) {

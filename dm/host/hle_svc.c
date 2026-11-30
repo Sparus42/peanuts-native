@@ -94,7 +94,7 @@ static void mem_init(void) {
 // keys, vka_lowram.h) or DM_APP_POOL_MB=<MiB> is set (a test value, any device). The SDK sizes its cache of freed pages from the total it reads at startup, so a smaller
 // total keeps that cache small. Only the report changes: SetHeapSize and the map limit keep the pool, so no map is refused below it, and used memory is reported as is.
 // A memory read whose used memory comes within 64 MiB of the reported total lifts it to the pool for the session (one line). hle_nvn.c's sparse-pool rule keeps app_pool
-#if defined(__ANDROID__)   // the Vulkan replay's (vka_tex.c), when it is linked in
+#if DM_VK_REPLAY   // the Vulkan replay's (vka_tex.c), when it is linked in
 __attribute__((weak)) int vka_low_ram_app_pool_mb(void);
 #define LOW_RAM_APP_POOL_MB() (&vka_low_ram_app_pool_mb ? vka_low_ram_app_pool_mb() : 0)
 #else   // Mach-O has no undefined weak reference without -U at link time: the Mac host and the unit tests report the pool

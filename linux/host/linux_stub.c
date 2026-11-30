@@ -12,6 +12,7 @@
 
 #define RED(name) do { static _Atomic int once_; if (!atomic_exchange(&once_, 1)) LOG("[RED] linux: %s: headless host, no GPU / decoder (linux/README.md)", name); } while (0)
 
+#if !NX_VULKAN   // the null GPU: with the Vulkan replay (dm/gfx/vk_android, the default) these are its own
 // ---- Submissions and fences: every submission is complete when it is committed ----
 static _Atomic uint64_t g_fence;
 void mtl_sub_begin(void) {}
@@ -37,8 +38,10 @@ void dm_perf_time_constraint(uint64_t period_ns, uint64_t comp_ns) { (void)perio
 // ---- Presents: no window. Each present is held for its period (the game's pace stays as on a screen) and counted as shown ----
 static _Atomic uint64_t g_pres_n; static uint64_t g_pres_next_ns; static double g_pres_t[64]; static uint64_t g_pres_id[64];
 static pthread_mutex_t g_pres_mu = PTHREAD_MUTEX_INITIALIZER;
+__attribute__((weak)) void peanuts_tick(void);   // dm/peanuts: the companion's per-frame tick, as vka_present.c calls it for every shown frame
 uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]) {
     (void)t; (void)crop; RED("presents are dropped (no window)");
+    if (peanuts_tick) peanuts_tick();   // a dropped present still counts as shown: the companion runtime starts here and the audio pace follows the game's frames
     pthread_mutex_lock(&g_pres_mu);
     uint64_t now = plat_clock_ns(CLOCK_MONOTONIC), per = period_s > 0 ? (uint64_t)(period_s * 1e9) : 1000000000ull / 60;
     if (g_pres_next_ns > now && g_pres_next_ns - now < 1000000000ull) { plat_wait_until(g_pres_next_ns); now = g_pres_next_ns; }
@@ -104,6 +107,8 @@ void mtl_pkg_stats(uint64_t *uploads, uint64_t *reuploads) { if (uploads) *uploa
 uint64_t mtl_upload_bytes(void) { return 0; }
 uint64_t mtl_upload_ns_take(void) { return 0; }
 void mtl_pso_line(char *out, size_t n) { if (n) snprintf(out, n, "none (headless Linux host)"); }
+
+#endif
 
 // ---- Decoders: none without FFmpeg (NXHOST_FFMPEG=OFF; dm/host/linux/av_ffmpeg.c has them otherwise). NULL / -1 are the answers of a phone whose AMediaCodec refuses the
 // stream: the movie player skips the track ----

@@ -4,7 +4,7 @@
 // not in the pack yet (the app's delta update makes it, android/SHADERS.md#delta-updates), another v-<V>/ of the pack whose header carries this host's DMSH_VK_ABI is played
 // instead (the newest): what the replay reads of it is the same; the new library is taken from the next start. Modules are made at a program's first draw (the submit
 // thread), not at nvnProgramSetShaders
-#if defined(__ANDROID__)
+#if defined(__linux__)   // Android and glibc Linux (linux/host)
 #include "vka.h"
 #include "vka_memu_spv.h"
 #include "../nvn/nvn_mtl.h"

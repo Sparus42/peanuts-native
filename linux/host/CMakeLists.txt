@@ -1,5 +1,5 @@
 # nxhost for glibc Linux arm64 (ArmadaOS on the AYN Thor, other ARM Linux handhelds and boards): the Horizon host (dm/host) and the parts of dm/gfx that are not Metal,
-# as an executable. Headless for now: no window, no Vulkan replay, no audio device, no hardware AAC / H.264; linux/README.md says what runs and what is stubbed.
+# as an executable. The NVN → Vulkan replay draws into an SDL3 window, sound and gamepads go through SDL3, AAC / H.264 through FFmpeg; linux/README.md says what runs and what is stubbed.
 # Configure with an aarch64 glibc compiler (native on the device, or a cross compiler) and a game profile, or the generic host (as android/host/CMakeLists.txt):
 #   cmake -S linux/host -B <build> -G Ninja -DNX_GENERIC_HOST=ON                       (on the device)
 #   cmake -S linux/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=linux/host/aarch64-linux-gnu.cmake -DNX_GENERIC_HOST=ON   (cross)
@@ -17,9 +17,9 @@ if(NOT NX_GENERIC_HOST AND NOT GAME)
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(Threads REQUIRED)
-# SDL3 for audio output and gamepads (dm/host/linux/input_sdl.c, hle_audio.c); FFmpeg's headers for AAC and H.264 (dm/host/linux/av_ffmpeg.c opens libavcodec at run time, so the
+# SDL3 for the window and event pump (front_linux.c), audio output and gamepads (dm/host/linux/input_sdl.c, hle_audio.c); FFmpeg's headers for AAC and H.264 (dm/host/linux/av_ffmpeg.c opens libavcodec at run time, so the
 # device needs it only to play those tracks). Either one OFF, or not found, leaves that part as the headless host has it (silent sink, no input / movies skip those tracks)
-option(NXHOST_SDL "Audio output and gamepads through SDL3" ON)
+option(NXHOST_SDL "SDL3: the window, audio output and gamepads" ON)
 option(NXHOST_FFMPEG "AAC and H.264 through FFmpeg's libavcodec, loaded at run time" ON)
 if(NXHOST_SDL)
   find_package(SDL3 CONFIG QUIET)
@@ -32,7 +32,7 @@ if(NXHOST_SDL)
     endif()
   endif()
   if(NOT TARGET SDL3::SDL3)
-    message(WARNING "SDL3 not found (Fedora: SDL3-devel): building without audio output or gamepads (NXHOST_SDL=OFF)")
+    message(WARNING "SDL3 not found (Fedora: SDL3-devel): no window (presents are dropped), audio output or gamepads (NXHOST_SDL=OFF)")
     set(NXHOST_SDL OFF)
   endif()
 endif()
@@ -43,7 +43,7 @@ if(NXHOST_FFMPEG)
     set(NXHOST_FFMPEG OFF)
   endif()
 endif()
-message(STATUS "nxhost: SDL3 audio and gamepads ${NXHOST_SDL}, FFmpeg AAC and H.264 ${NXHOST_FFMPEG}")
+message(STATUS "nxhost: SDL3 window, audio and gamepads ${NXHOST_SDL}, FFmpeg AAC and H.264 ${NXHOST_FFMPEG}")
 
 get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(HOST ${ROOT}/dm/host)
@@ -78,7 +78,7 @@ endif()
 # The local wireless module stays out for now (NX_COOP_VENDOR=0: every hook keeps its offline answer)
 set(NX_COOP_VENDOR 0)
 # The Peanuts parts the Android host links that are not Android-only (the GPU clock floor is KGSL on Android and compiles to nothing here)
-foreach(f peanuts peanuts_nup peanuts_services peanuts_graph peanuts_frametime peanuts_audiosync peanuts_audiovoice peanuts_gpufloor)
+foreach(f peanuts peanuts_nup peanuts_services peanuts_graph peanuts_frametime peanuts_audiosync peanuts_audiovoice peanuts_gpufloor peanuts_page_linux)
   list(APPEND HOST_C ${ROOT}/dm/peanuts/${f}.c)
 endforeach()
 # The RomFS read straight from the player's dumps (DM_ROMFS=nsp:...), as the Android host
@@ -86,9 +86,15 @@ set(NSP_C ${ROOT}/dm/peanuts/peanuts_nsp.c ${ROOT}/dm/peanuts/import/nx_nca.c ${
 set_source_files_properties(${NSP_C} PROPERTIES COMPILE_OPTIONS -O2)
 list(APPEND HOST_C ${NSP_C})
 add_subdirectory(${ROOT}/dm/peanuts/rt ${CMAKE_CURRENT_BINARY_DIR}/peanuts_rt)   # the companion runtime (C++)
-# dm/gfx without Metal and without the Vulkan replay (dm/gfx/vk_android is Android's window, AHardwareBuffer and driver loading for now): the NVN front, nn::vi, nvdrv, the CPU
-# texture code. android_stub.c and linux_stub.c answer for the rest
+# dm/gfx without Metal: the NVN front, nn::vi, nvdrv, the CPU texture code, and the NVN → Vulkan replay (dm/gfx/vk_android: libvulkan is opened at run time, the window comes
+# from the front end through vk_android.h's nxhost_window). android_stub.c answers for the rest. -DNX_VULKAN=OFF keeps the headless GPU of linux_stub.c instead
+option(NX_VULKAN "The NVN → Vulkan replay (dm/gfx/vk_android); OFF: a null GPU that draws nothing" ON)
 file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c)
+if(NX_VULKAN)
+  file(GLOB VKA_C CONFIGURE_DEPENDS ${GFX}/vk_android/*.c)
+  set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)   # the replay's draw path runs per draw, as on Android
+  list(APPEND GFX_C ${VKA_C})   # Lossless Scaling frame generation (vk_android/lsfg, GPL) stays out for now: vka_framegen.c reports "not in this build"
+endif()
 
 # libvpx, zstd's decompressor and dav1d, as the Android host builds them
 file(GLOB_RECURSE VPX_C CONFIGURE_DEPENDS ${TP}/libvpx/*.c)
@@ -117,7 +123,7 @@ function(nxhost_linux_common tgt)
   # -rdynamic: crash.c and the thread dumps name host functions through dladdr, which sees only exported symbols in an executable
   target_link_options(${tgt} PRIVATE -rdynamic)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec Threads::Threads m dl z)
-  target_compile_definitions(${tgt} PRIVATE NXHOST_SDL=$<BOOL:${NXHOST_SDL}> NXHOST_FFMPEG=$<BOOL:${NXHOST_FFMPEG}>)
+  target_compile_definitions(${tgt} PRIVATE NX_VULKAN=$<BOOL:${NX_VULKAN}> NXHOST_SDL=$<BOOL:${NXHOST_SDL}> NXHOST_FFMPEG=$<BOOL:${NXHOST_FFMPEG}>)
   if(NXHOST_SDL)
     target_link_libraries(${tgt} PRIVATE SDL3::SDL3)
   endif()
@@ -182,6 +188,11 @@ add_custom_target(nxhost_plat_check
   DEPENDS nxhost_plat_test nxhost_plat_test_bad t_plat_linux_dl
   COMMAND_EXPAND_LISTS VERBATIM)
 
+# nxhost_page_check: the headless companion page (dm/peanuts/peanuts_page_linux.c) against a fake runtime; stb's PNG writer comes from peanuts_rt
+add_executable(nxhost_page_test EXCLUDE_FROM_ALL ${ROOT}/dm/peanuts/peanuts_page_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_page_linux.c)
+target_include_directories(nxhost_page_test PRIVATE ${ROOT}/dm/peanuts)
+target_link_libraries(nxhost_page_test PRIVATE peanuts_rt)
+add_custom_target(nxhost_page_check COMMAND ${NX_TEST_RUNNER} $<TARGET_FILE:nxhost_page_test> DEPENDS nxhost_page_test)
 # nxhost_av_test: dm/host/linux/av_ffmpeg.c against files the device's own ffmpeg makes (linux/host/tests/t_av_ffmpeg.c has the commands)
 if(NXHOST_FFMPEG)
   add_executable(nxhost_av_test EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/tests/t_av_ffmpeg.c ${HOST}/linux/av_ffmpeg.c)

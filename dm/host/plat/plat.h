@@ -36,6 +36,13 @@
 #error "the host runs on Apple platforms, Android arm64 or glibc Linux arm64"
 #endif
 #define PLAT_LINUX_KERNEL (PLAT_ANDROID || PLAT_LINUX)
+// DM_VK_REPLAY: the GPU is the NVN → Vulkan replay (dm/gfx/vk_android): always on Android, on glibc Linux unless built with -DNX_VULKAN=OFF (linux/host/CMakeLists.txt).
+// What hle_nvn.c and the host do differently for the replay than for Metal follows it, not __ANDROID__
+#if PLAT_ANDROID || (PLAT_LINUX && defined(NX_VULKAN) && NX_VULKAN)
+#define DM_VK_REPLAY 1
+#else
+#define DM_VK_REPLAY 0
+#endif
 // Apple: every function is a static inline wrapper in plat_apple.h; Android: plat_android.c; glibc Linux: plat_linux.c
 #if PLAT_APPLE
 #define PLAT_FN static inline

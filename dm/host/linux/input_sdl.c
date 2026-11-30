@@ -30,8 +30,7 @@
 #include <string.h>
 #include <unistd.h>
 
-void front_linux_input_start(void);
-void front_linux_on_sdl_event(const SDL_Event *e);
+#include "sdl_hooks.h"   // front_linux_input_start, front_linux_on_sdl_event: the strong definitions of the front end's weak hooks
 
 #define MAXPADS 16
 #define KEYBOARD_DEVICE 0x7ffffff0   // the keyboard's device number (SDL's joystick IDs count up from 1)

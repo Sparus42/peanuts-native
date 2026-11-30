@@ -1,6 +1,6 @@
 // The Vulkan device of the replay: instance, the one queue, the timeline that fences submissions, the completion thread that runs their CPU-side effects, and scratch memory.
 // Feature and extension choices follow the probe of android/spike (results/honor-pnm-n49.md): placed memory maps, buffer device addresses, update-after-bind arrays, display timing
-#if defined(__ANDROID__)
+#if defined(__linux__)   // Android and glibc Linux (linux/host)
 #include "vka.h"
 #include <dlfcn.h>
 #include <sys/mman.h>
@@ -128,6 +128,7 @@ static void fp_wrap_compiles(void) {
 static int init_once(void) {
     void *lib = vka_driver_open();   // DM_VK_DRIVER: a custom driver through libadrenotools (vka_driver.c); NULL = the system's
     if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);   // glibc Linux: the loader without its development link
     if (!lib || !(vk.vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr"))) { VRED("no libvulkan.so: %s", dlerror()); return 0; }
 #define G(f) vk.f = (PFN_##f)vk.vkGetInstanceProcAddr(NULL, #f);
     VKA_GLOBAL_FNS(G)
@@ -136,8 +137,21 @@ static int init_once(void) {
     if (api < VK_API_VERSION_1_3) { VRED("Vulkan instance %u.%u: the replay needs 1.3", VK_API_VERSION_MAJOR(api), VK_API_VERSION_MINOR(api)); return 0; }
     uint32_t ne = 0; vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, NULL);
     VkExtensionProperties *ie = calloc(ne ? ne : 1, sizeof *ie); vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, ie);
-    const char *iext[4]; uint32_t niext = 0;
+    const char *iext[8]; uint32_t niext = 0;
+#if defined(__ANDROID__)
     if (has_ext(ie, ne, VK_KHR_SURFACE_EXTENSION_NAME) && has_ext(ie, ne, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) { iext[niext++] = VK_KHR_SURFACE_EXTENSION_NAME; iext[niext++] = VK_KHR_ANDROID_SURFACE_EXTENSION_NAME; V.has_android_surface = 1; }
+    V.has_surface = V.has_android_surface;
+#else
+    // glibc Linux: the front end makes the surface (vk_android.h nxhost_window, SDL in front_linux.c), so every window system's surface extension the loader has is on: the
+    // instance is made before the window may be, and which window system SDL picks (Wayland under gamescope or Plasma, X11) is its choice
+    if (has_ext(ie, ne, VK_KHR_SURFACE_EXTENSION_NAME)) {
+        static const char *const ws[] = {"VK_KHR_wayland_surface", "VK_KHR_xcb_surface", "VK_KHR_xlib_surface", "VK_KHR_display", "VK_EXT_headless_surface"};
+        iext[niext++] = VK_KHR_SURFACE_EXTENSION_NAME;
+        for (unsigned i = 0; i < sizeof ws / sizeof *ws; i++) if (has_ext(ie, ne, ws[i])) { iext[niext++] = ws[i]; V.has_surface = 1; }
+        if (!V.has_surface) niext = 0;
+        VLOG("instance surface extensions:%s", niext ? "" : " none (presents are dropped)"); for (uint32_t i = 1; i < niext; i++) VLOG("  %s", iext[i]);
+    }
+#endif
     free(ie);
     const char *layer = "VK_LAYER_KHRONOS_validation"; uint32_t nlayer = 0;
     const char *ve = getenv("DM_VK_VALIDATE");
@@ -1121,7 +1135,7 @@ void vka_up_throttle(void) {
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (batches) *batches = g_n_ubatch; if (waits) *waits = g_n_uwait; if (wait_ms) *wait_ms = g_uwait_ns / 1e6; }
 #endif
 
-#if defined(__ANDROID__)
+#if defined(__linux__)   // Android and glibc Linux: KGSL and ADPF are found or not at run time (Turnip on msm DRM has neither: the floor is off)
 // DM_VK_GPU_FLOOR=s (live; default 100): the queue's GPU clock floor through VK_QCOM_queue_perf_hint, s % of the highest clock (100: the highest; 0: the driver's default
 // governor). The GPU's governor follows its busy time, and the replay keeps the GPU idle while it records the start of a frame, so it clocks down: the same replayed level
 // frame took 21-28 ms of GPU time with the clock up and 93-99 ms after two seconds of idle GPU (Adreno 840), and in the live level the GPU finished 23-33 ms after the
