@@ -26,7 +26,8 @@ linux/companions/build_modules.sh eden-duo-companions /tmp/dsmod dsmod-fe3h     
 
 It fetches a sparse checkout of Eden Duo at `v1.4.0` (the tag `dm/peanuts/rt` was lifted from) and the dependency sources the modules use (fmt 12.1.0,
 nlohmann/json 3.12.0, zstd, lz4), so the emulator itself is never configured. From x86_64 it cross-compiles; it needs `gcc-aarch64-linux-gnu`,
-`g++-aarch64-linux-gnu`, CMake, Ninja and, on Debian / Ubuntu, `zlib1g-dev:arm64`. libstdc++ and libgcc are linked statically, so the module needs only glibc
+`g++-aarch64-linux-gnu`, CMake, Ninja and, on Debian / Ubuntu, `zlib1g-dev:arm64`. Natively on Fedora (a `fedora:44` container on ArmadaOS) it needs `gcc-c++`,
+`libstdc++-static`, `cmake`, `ninja-build`, `git` and `zlib-devel`. libstdc++ and libgcc are linked statically, so the module needs only glibc
 (Fire Emblem: Three Houses asks for GLIBC_2.38 at most when built with Ubuntu 24.04's cross gcc; ArmadaOS has 2.43). Stripped modules land in `<work>/out`.
 
 ## Repacking a package
@@ -67,4 +68,10 @@ The runtime's own data (persisted flags, `user:` assets, the copy of the module 
 - `dsmod-fe3h` cross-built with this script; `rt_test --module` (`dm/peanuts/rt`, built for aarch64, run under `qemu-aarch64`) loads the repacked Fire Emblem:
   Three Houses package's `linux-aarch64` module and draws its standby page.
 - `nxhost_page_check` (`linux/host`): the PNG page against a fake runtime, under `qemu-aarch64`.
-- Not yet on the device: a real game with its companion.
+- On the AYN Thor (ArmadaOS, Game Mode, 2026-11-30), built in a `fedora:44` container: Fire Emblem: Three Houses 1.2.0 from its rewritten pack, with the
+  package Lepton installed repacked by `repack.py` (module built natively by `build_modules.sh`). The `linux-aarch64` module loaded, the window opened on
+  `gamescope-secondary` with touch, the page was shown, and the runtime ticked 1800 times in 30 s at 1.35 ms each. A `PN_COMPANION_DUMP` run saved the
+  companion's standby page ("Waiting for the game") at 1240x1080. The game stayed on its title screen (no input in that build), so in-game pages and touch on
+  the panel are not checked yet.
+- Run over SSH, the host needs `WAYLAND_DISPLAY=gamescope-0` (or a Steam shortcut): the runtime starts from presented frames, and with no game window none are
+  presented. A run that sets `HOME` to a run folder needs `PN_COMPANION_DIR` to find `~/.local/share/peanuts/companions`.
