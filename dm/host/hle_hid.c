@@ -220,12 +220,12 @@ void hid_keys_init(void) {
 // On Android (the launcher sets DM_CTL=<app files>/ctl.txt, android/tools/nxctl.sh appends to it) the reader starts at the file's end, so a previous run's lines are not
 // replayed; "env" lines go to the replay (dm_gfx_ctl_env: applied at the next frame boundary, VKA_ENV switches read again), and the replay takes "capture <n>",
 // "screenshot [path]" and "stats" (dm_gfx_ctl, vka_ctl.c). A file that shrank (rewritten) is read again from its start
-#if defined(__ANDROID__)
+#if DM_VK_REPLAY
 void dm_gfx_ctl_env(const char *key, const char *val); int dm_gfx_ctl(const char *line);
 #endif
 static void *ctl_main(void *arg) {
     const char *path = arg; long off = 0; char line[1100];
-#if defined(__ANDROID__)
+#if PLAT_LINUX_KERNEL   // Android and the Linux host: start at the end, so the lines of earlier runs are not replayed
     { FILE *f = fopen(path, "r"); if (f) { if (!fseek(f, 0, SEEK_END)) off = ftell(f); fclose(f); } }
 #endif
     for (;;) {
@@ -246,7 +246,7 @@ static void *ctl_main(void *arg) {
                 if (!strncmp(line, "cvari ", 6)) { void dm_ctl_cvar_i32(uint64_t off, int32_t v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_i32(off, (int32_t)strtol(e2, NULL, 0)); continue; }
                 if (!strncmp(line, "fps ", 4)) { void dm_fps_target_set(int t, const char *src); dm_fps_target_set(atoi(line + 4), "DM_CTL fps"); LOG("DM_CTL: fps %d", atoi(line + 4)); continue; }
                 if (!strncmp(line, "cvarf ", 6)) { void dm_ctl_cvar_f32(uint64_t off, float v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_f32(off, strtof(e2, NULL)); continue; }
-#if defined(__ANDROID__)
+#if DM_VK_REPLAY
                 if (!strncmp(line, "env ", 4)) { char *eq = strchr(line + 4, '='); if (eq) { *eq = 0; dm_gfx_ctl_env(line + 4, eq + 1); } continue; }
                 if (dm_gfx_ctl(line)) continue;
 #endif

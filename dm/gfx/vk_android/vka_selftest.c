@@ -3,7 +3,7 @@
 // into the pool, signal an event, and the texture is presented every frame. The draw and the dispatch go through the whole draw path: a shader library made here in memory
 // (three small shaders written for the library's descriptor ABI, selftest/*.vert / .frag / .comp, not game code), programs, vertex attributes and streams, a uniform buffer,
 // a texture and a sampler registered in the pools, the binding walker, set 0, pipelines, the render pass; for the dispatch a storage buffer and the driver segment c0
-#if defined(__ANDROID__)
+#if defined(__linux__)   // Android and glibc Linux (linux/host)
 #include "vka.h"
 #include "vk_android.h"
 #include "vka_selftest_spv.h"
@@ -99,7 +99,7 @@ static int streamed_mip_test(uint8_t *cmd, uint8_t *rb) {
     return !ok;
 }
 
-int nxhost_vk_selftest(ANativeWindow *w, int frames) {
+int nxhost_vk_selftest(nxhost_window *w, int frames) {
     if (w) nxhost_set_window(w);
     if (!vka_init()) { VRED("selftest: no Vulkan device"); return 1; }
     int bad = 0;

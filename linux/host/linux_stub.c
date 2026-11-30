@@ -12,6 +12,7 @@
 
 #define RED(name) do { static _Atomic int once_; if (!atomic_exchange(&once_, 1)) LOG("[RED] linux: %s: headless host, no GPU / decoder (linux/README.md)", name); } while (0)
 
+#if !NX_VULKAN   // the null GPU: with the Vulkan replay (dm/gfx/vk_android, the default) these are its own
 // ---- Submissions and fences: every submission is complete when it is committed ----
 static _Atomic uint64_t g_fence;
 void mtl_sub_begin(void) {}
@@ -106,6 +107,8 @@ void mtl_pkg_stats(uint64_t *uploads, uint64_t *reuploads) { if (uploads) *uploa
 uint64_t mtl_upload_bytes(void) { return 0; }
 uint64_t mtl_upload_ns_take(void) { return 0; }
 void mtl_pso_line(char *out, size_t n) { if (n) snprintf(out, n, "none (headless Linux host)"); }
+
+#endif
 
 // ---- Hardware decoders: none. NULL / -1 are the answers of a phone whose AMediaCodec refuses the stream: the movie player skips the track ----
 maac *maac_new(int *rate, int *ch, const uint8_t *asc, int asc_n) { (void)rate; (void)ch; (void)asc; (void)asc_n; RED("AAC decoding"); return NULL; }

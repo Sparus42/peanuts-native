@@ -2,7 +2,21 @@
 #pragma once
 #include <stdint.h>
 
+#if defined(__ANDROID__)
 struct ANativeWindow;
+typedef struct ANativeWindow nxhost_window;   // the launcher's surface (jni_android.c)
+#else
+// glibc Linux (linux/host): the front end's window (dm/host/plat/front_linux.c) as two callbacks, so the replay links no window system library. The front end keeps it
+// alive until nxhost_set_window(NULL) returns
+typedef struct nxhost_window nxhost_window;
+struct nxhost_window {
+    // Make a VkSurfaceKHR for this window on the replay's instance (VkInstance, VkSurfaceKHR *): 0 when it worked. Called on the replay's present thread
+    int (*surface)(nxhost_window *w, void *instance, uint64_t *surface);
+    void (*size)(nxhost_window *w, int *width, int *height);   // the drawable size in pixels
+    // The instance extensions the surface needs (VK_KHR_surface and the window system's), NULL-terminated; NULL = every surface extension the loader has
+    const char *const *(*instance_exts)(nxhost_window *w);
+};
+#endif
 
 // PEANUTS: Startup pipeline prewarm. Progress is -1 before the phase is decided, 0 after it, or total (high 32 bits) and processed (low 32) while waiting.
 void vka_pso_prepare_launch(void);
@@ -11,13 +25,13 @@ __attribute__((visibility("default"))) void nxhost_prewarm_skip(void);   // PEAN
 
 // The surface to present to: the launcher calls it from any thread, before or after nxhost_main, again with every new surface (surfaceCreated / surfaceChanged) and with NULL when the
 // surface goes (surfaceDestroyed, before it returns). The replay holds its own reference (ANativeWindow_acquire) until the next call. Without a window, presents are counted and dropped
-__attribute__((visibility("default"))) void nxhost_set_window(struct ANativeWindow *w);
+__attribute__((visibility("default"))) void nxhost_set_window(nxhost_window *w);
 // PEANUTS: Android Display.getPresentationDeadlineNanos queue lead; zero means unavailable. Callable before or after host start.
 __attribute__((visibility("default"))) void nxhost_presentation_deadline_set(uint64_t ns);
 // No game needed: sets the window, then clears a texture in placed guest memory to a colour through the NVN replay (records, submit, fence), reads two texels back through a
 // texture→buffer copy, and presents it for frames frames (the colour goes round the hues every 6 s). Returns 0 when every step worked; the log lines start with "[vk] selftest".
 // Also run when NXHOST_VK_SELFTEST=<frames> is set at the first nxhost_set_window, on a thread of its own
-__attribute__((visibility("default"))) int nxhost_vk_selftest(struct ANativeWindow *w, int frames);
+__attribute__((visibility("default"))) int nxhost_vk_selftest(nxhost_window *w, int frames);
 // The overlay's frame rate (vka_fps.c), for the launcher to draw over the game: out[0] game frames presented a second, out[1] images presented a second (with frame generation
 // on, the game's and the generated ones), out[2] the game's frame time in ms, out[3] frame generation (0 off, 1 generating, 2 on and not generating, -1 unavailable),
 // out[4] images per game frame, out[5] the GPU's busy time a game frame in ms, averaged over recent frames (-1: no GPU timestamps; only computed when n > 5).
