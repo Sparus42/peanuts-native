@@ -134,6 +134,14 @@ static font_t font_first(const char *env, const char *file, const char *fallback
 #define SYSTEM_FONT_SC "/system/fonts/NotoSansSC-Regular.ttf:/system/fonts/NotoSansHans-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
 #define SYSTEM_FONT_TC "/system/fonts/NotoSansTC-Regular.ttf:/system/fonts/NotoSansHant-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
 #define SYSTEM_FONT_KR "/system/fonts/NotoSansKR-Regular.ttf:/system/fonts/NotoSansKorean-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
+#elif defined(__linux__)   // the glibc Linux host: the distribution's static (not variable) Latin TrueType fonts, Fedora / ArmadaOS paths first, then Debian / Arch. Their CJK fonts
+// are CFF collections (.ttc), which the host cannot serve: types 1-4 fall back to the standard font unless DM_FONT_DIR has cjk_*.ttf
+#define SYSTEM_FONT "/usr/share/fonts/google-noto/NotoSans-Regular.ttf:/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf:/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf:" \
+                    "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf:/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf:/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:" \
+                    "/usr/share/fonts/noto/NotoSans-Regular.ttf:/usr/share/fonts/TTF/DejaVuSans.ttf"
+#define SYSTEM_FONT_SC NULL
+#define SYSTEM_FONT_TC NULL
+#define SYSTEM_FONT_KR NULL
 #else
 #define SYSTEM_FONT "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"   // has the CJK characters itself
 #define SYSTEM_FONT_SC NULL
@@ -154,7 +162,11 @@ static font_t font_resolve(int t) {
     type_done[t] = 1;
     font_t f = {0}; int fallback = 0;
     if (t == 0) f = font_first("DM_SHARED_FONT", FONT_TYPE[0].file, SYSTEM_FONT);
-    else if (t == 5) f = font_first("DM_SHARED_FONT_EXT", FONT_TYPE[5].file, NULL);
+    else if (t == 5) {   // then nintendo_ext.ttf beside DM_SHARED_FONT, where the importer writes it with the other firmware fonts (as the CJK types below look there)
+        const char *sf = getenv("DM_SHARED_FONT"), *sl = sf ? strrchr(sf, '/') : NULL; char side[1024] = "";
+        if (sl && (size_t)(sl - sf) + 2 + strlen(FONT_TYPE[5].file) <= sizeof side) snprintf(side, sizeof side, "%.*s/%s", (int)(sl - sf), sf, FONT_TYPE[5].file);
+        f = font_first("DM_SHARED_FONT_EXT", FONT_TYPE[5].file, *side ? side : NULL);
+    }
     else if (!getenv("DM_SHARED_FONT") || !*getenv("DM_SHARED_FONT")) f = font_first(NULL, FONT_TYPE[t].file, FONT_TYPE[t].sys);
     // PEANUTS begin: with DM_SHARED_FONT set (the app sets it to the firmware's standard font) the Chinese and Korean types got that font, which has only the
     // characters Japanese shares: the rest drew as "?" (Pokemon Shield in Chinese). The firmware's own fonts for these types, when they lie beside the standard
