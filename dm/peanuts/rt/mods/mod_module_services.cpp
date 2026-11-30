@@ -43,6 +43,11 @@ T* MailboxPointer(const EdenDsmodHostExtensions& extension, const EdenDsmodHostA
     return reinterpret_cast<T*>(const_cast<u8*>(bytes));
 }
 constexpr size_t ImageBudget = 64 * 1024 * 1024;
+// PNRT: diagnostics switch of the Linux host (PN_COMPANION_TRACE=1), read once
+bool PnTrace() {
+    static const bool on = [] { const char* e = std::getenv("PN_COMPANION_TRACE"); return e && *e && std::strcmp(e, "0") != 0; }();
+    return on;
+}
 /// EDEN_DSMOD_IMAGE_TIMING=1: log when each module image lands (queue -> decoded -> drained).
 bool ImageTimingEnabled() {
     static const bool on = [] {
@@ -492,6 +497,10 @@ void ModRuntime::DrainModuleImages() {
                         (cached->second ? cached->second->pixels.size() : 0) * sizeof(u32);
                     image_cache.erase(cached);
                 }
+                if (PnTrace()) { // PNRT: diagnostics, PN_COMPANION_TRACE=1: an eviction for the budget
+                    LOG_WARNING(Core, "DSMod trace: evicted '{}' (last used tick {}, now {}, {} bytes held)",
+                                oldest->first, oldest->second, tick_count, module_asset_bytes);
+                }
                 module_asset_used.erase(oldest);
             }
             module_asset_bytes += bytes;
@@ -566,6 +575,9 @@ std::shared_ptr<const Image> ModRuntime::GetModuleImage(const std::string& key) 
     }
     if (!module_asset_worker.joinable())
         return nullptr;
+    if (PnTrace()) { // PNRT: diagnostics, PN_COMPANION_TRACE=1: a module image not in the cache when drawn
+        LOG_WARNING(Core, "DSMod trace: module image '{}' missed at tick {}", key, tick_count);
+    }
     std::scoped_lock lock{module_asset_mutex};
     if (const auto failed = module_asset_failed.find(key); failed != module_asset_failed.end()) {
         // Retry a failed key after 2 s, 4 s, 6 s, 8 s; give up after 5 attempts.
