@@ -11,8 +11,11 @@ typedef AudioUnit au_t; typedef OSStatus au_status_t;
 #include <aaudio/AAudio.h>
 #include "android/av_android.h"
 typedef struct aa_out *au_t; typedef int32_t au_status_t;   // an AAudio stream per output (below), in the AudioUnit's place
+#elif NXHOST_SDL
+#include <SDL3/SDL.h>
+typedef struct sdl_out *au_t; typedef int32_t au_status_t;   // Linux: an SDL3 audio stream per output (PipeWire, PulseAudio or ALSA underneath), in the AudioUnit's place
 #else
-typedef void *au_t; typedef int32_t au_status_t;   // Linux: no audio device yet (linux/README.md); every output runs on the silent sink
+typedef void *au_t; typedef int32_t au_status_t;   // Linux without SDL3 (NXHOST_SDL=OFF): no audio device; every output runs on the silent sink
 #endif
 #include <stdatomic.h>
 #include <unistd.h>
@@ -423,8 +426,95 @@ static void au_stop(au_t o) {
 }
 static void au_dispose(au_t o) { if (o) { aa_close(o); free(o); } }
 static void au_teardown(au_t o) { au_dispose(o); }
+#elif NXHOST_SDL
+// Linux: one SDL3 audio stream per output on the default playback device, PCM16 at 48 kHz with the output's device channels (a six-channel output is downmixed by pull_device, as on
+// Apple and Android). SDL converts to the device's own rate and format and follows the default device when it changes (headphones, Bluetooth), so no resampler here. The stream's
+// get callback pulls exactly the bytes it is asked for, as au_render does. SDL calls it with the stream locked, so au_stop clears run under that lock: after au_stop returns no
+// callback touches the queues and the silent sink can take them over. A device that goes away (SDL_EVENT_AUDIO_DEVICE_REMOVED, input_sdl.c) or will not resume marks the stream lost:
+// the watchdog's silent sink takes over and the next start opens a new stream. The device period is asked as 5 ms (240 frames, the Mac's request); DM_DBG_AU_FRAMES=N asks N frames
+struct sdl_out { SDL_AudioStream *s; aout *a; int ch; _Atomic int lost; int run; uint8_t *scratch; size_t scratch_n; };
+static void SDLCALL sdl_render(void *ctx, SDL_AudioStream *s, int additional, int total) {
+    (void)total; struct sdl_out *o = ctx; aout *a = o->a;
+    if (!o->run || additional <= 0) return;   // stopped: au_stop cleared run under the stream lock (the callback runs under it)
+    atomic_fetch_add_explicit(&g_render_calls, 1, memory_order_relaxed); atomic_fetch_add_explicit(&a->cb_n, 1, memory_order_relaxed);
+    uint64_t fb = 2u * (uint64_t)o->ch, bytes = (uint64_t)additional / fb * fb;
+    if (!bytes) return;
+    {   // the watchdog's snapshot, as au_render keeps it
+        uint32_t qd = atomic_load(&a->q_tail) - atomic_load(&a->q_head), fr = (uint32_t)(bytes / fb);
+        if (!a->st_calls || fr < a->st_fmin) a->st_fmin = fr; if (fr > a->st_fmax) a->st_fmax = fr; a->st_qsum += qd;
+        a->st_count++;
+        if (++a->st_calls % 2000 == 0 && !atomic_load_explicit(&a->st_pending, memory_order_acquire)) {
+            uint64_t un = atomic_load(&a->under_n), ubb = atomic_load(&a->under_b);
+            a->st_report = (audio_stats){a->st_calls, a->st_count, a->st_qsum, un - a->st_u0, ubb - a->st_ub0, a->st_fmin, a->st_fmax};
+            atomic_store_explicit(&a->st_pending, 1, memory_order_release);
+            a->st_fmin = ~0u; a->st_fmax = 0; a->st_qsum = a->st_count = 0; a->st_u0 = un; a->st_ub0 = ubb;
+        } }
+    static int mute = -1; if (mute < 0) { const char *e = getenv("DM_AUDIO_MUTE"); mute = e && atoi(e); }
+    while (bytes) {
+        uint64_t n = bytes < o->scratch_n ? bytes : o->scratch_n;
+        pull_device(a, o->scratch, n);
+        if (mute) memset(o->scratch, 0, n);
+        if (!SDL_PutAudioStreamData(s, o->scratch, (int)n)) { atomic_store(&o->lost, 1); return; }
+        bytes -= n;
+    }
+}
+static int sdl_audio_init(void) {   // once, from any thread (OpenAudioOut's helper thread): SDL keeps its own count of the subsystem's users
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static int ok = -1;
+    pthread_mutex_lock(&mu);
+    if (ok < 0) {
+        const char *e = getenv("DM_DBG_AU_FRAMES"); char fr[16]; snprintf(fr, sizeof fr, "%d", e && atoi(e) > 0 ? atoi(e) : RATE / 200);
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, fr);
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Game");
+        SDL_SetHint(SDL_HINT_APP_NAME, "Peanuts Native");
+        ok = SDL_InitSubSystem(SDL_INIT_AUDIO);
+        if (ok) LOG("audio: SDL %d.%d.%d, driver %s, asking %s frames a period", SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
+                    SDL_VERSIONNUM_MICRO(SDL_GetVersion()), SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none", fr);
+        else LOG("[RED] audio: SDL cannot start its audio (%s): the silent sink plays every output", SDL_GetError());
+    }
+    pthread_mutex_unlock(&mu);
+    return ok;
+}
+static void sdl_close(struct sdl_out *o) { if (o->s) { SDL_DestroyAudioStream(o->s); o->s = NULL; } }
+static int sdl_open(struct sdl_out *o) {
+    sdl_close(o); atomic_store(&o->lost, 0); o->run = 0;
+    if (!sdl_audio_init()) { atomic_store(&o->lost, 1); return -1; }
+    SDL_AudioSpec spec = {SDL_AUDIO_S16, o->ch, RATE};
+    o->s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, sdl_render, o);   // the device starts paused
+    if (!o->s) { LOG("[RED] audio #%d: SDL cannot open an output stream (%s)", o->a->id, SDL_GetError()); atomic_store(&o->lost, 1); return -1; }
+    SDL_AudioSpec dev; int frames = 0;
+    if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(o->s), &dev, &frames))
+        LOG("audio #%d SDL stream: %d Hz, %d channels in; device %s, %d Hz, %d channels, %d frames a period", o->a->id, RATE, o->ch,
+            SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(o->s)) ? SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(o->s)) : "?", dev.freq, dev.channels, frames);
+    return 0;
+}
+// Never fails for a missing device: the output then has no stream, and each start tries to open one (au_go's silent sink and retries cover the gap)
+static au_status_t au_create(aout *a) {
+    struct sdl_out *o = calloc(1, sizeof *o); if (!o) { a->au = NULL; return -1; }
+    o->a = a; o->ch = device_channels(a); atomic_init(&o->lost, 0);
+    o->scratch_n = (size_t)RATE / 50 * 2 * o->ch; o->scratch = malloc(o->scratch_n);   // 20 ms a put
+    if (!o->scratch) { free(o); a->au = NULL; return -1; }
+    sdl_open(o); a->au = o; return 0;
+}
+static au_status_t au_start(au_t o) {
+    if (!o) return -1;
+    if ((atomic_load(&o->lost) || !o->s) && sdl_open(o)) return -1;
+    SDL_LockAudioStream(o->s); SDL_ClearAudioStream(o->s); o->run = 1; SDL_UnlockAudioStream(o->s);
+    if (!SDL_ResumeAudioStreamDevice(o->s)) {
+        LOG("[RED] audio #%d: SDL cannot resume the device (%s)", o->a->id, SDL_GetError());
+        SDL_LockAudioStream(o->s); o->run = 0; SDL_UnlockAudioStream(o->s); atomic_store(&o->lost, 1); return -1;
+    }
+    return 0;
+}
+// Synchronous, as AudioOutputUnitStop: the callback runs under the stream lock, so once run is cleared under it no callback pulls from the queues
+static void au_stop(au_t o) {
+    if (!o || !o->s) return;
+    SDL_LockAudioStream(o->s); o->run = 0; SDL_UnlockAudioStream(o->s);
+    SDL_PauseAudioStreamDevice(o->s);
+}
+static void au_dispose(au_t o) { if (o) { au_stop(o); sdl_close(o); free(o->scratch); free(o); } }
+static void au_teardown(au_t o) { au_dispose(o); }
 #else
-// Linux host: no device output yet (PipeWire / ALSA is a next step, linux/README.md). An output has no stream and never starts, so the silent sink paces the game's audio in real
+// Linux host without SDL3 (NXHOST_SDL=OFF): no device output. An output has no stream and never starts, so the silent sink paces the game's audio in real
 // time, as when a phone's AAudio refuses a stream
 static au_status_t au_create(aout *a) { a->au = NULL; return 0; }
 static au_status_t au_start(au_t o) { (void)o; return -1; }
@@ -467,8 +557,10 @@ static void backend_stop(aout *a) {
 static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : TARGET_OS_IPHONE; }
 #elif PLAT_ANDROID
 static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : 1; }   // as iOS: the product has sound, DM_AUDIO=0 for the silent sink
+#elif NXHOST_SDL
+static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : 1; }   // Linux with SDL3: sound by default, DM_AUDIO=0 for the silent sink
 #else
-static int real_audio(void) { return 0; }   // Linux: no device output yet, the silent sink only
+static int real_audio(void) { return 0; }   // Linux without SDL3: the silent sink only
 #endif
 // Start the AudioUnit of an output whose backend is BK_NONE (callers hold g_aos_lock). When the device refuses (the session is held by a call, or is being reset), the silent sink stands in and the watchdog retries
 static void au_go(aout *a, uint64_t now) {
@@ -533,6 +625,8 @@ static void *au_watchdog(void *p) {
             int lost = 0;
 #if PLAT_ANDROID
             if (a->au && atomic_load(&((struct aa_out *)a->au)->lost)) lost = 1;
+#elif PLAT_LINUX && NXHOST_SDL
+            if (a->au && atomic_load(&((struct sdl_out *)a->au)->lost)) lost = 1;
 #endif
             if (a->backend != BK_AU || g_suspended) {
                 if (g_suspended) { a->wd_n = n; a->wd_t = t; }
