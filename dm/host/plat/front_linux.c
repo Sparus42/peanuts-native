@@ -6,6 +6,7 @@
 #include "../dm.h"
 #include "../front.h"
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -75,6 +76,8 @@ void front_run(void (*guest)(void)) {
     pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20);
     pthread_t t; if (pthread_create(&t, &a, guest_thread, (void *)guest)) die("front end: cannot start the guest thread");
     pthread_attr_destroy(&a);
+    // SIGALRM (DM_WATCH's dump) goes to another thread: crash.c's stack scan of this one, woken inside the event wait, faulted
+    { sigset_t al; sigemptyset(&al); sigaddset(&al, SIGALRM); pthread_sigmask(SIG_BLOCK, &al, NULL); }
 #if NXHOST_SDL
     while (!atomic_load(&g_guest_done)) {
         SDL_Event e;
