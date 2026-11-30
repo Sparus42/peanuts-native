@@ -152,6 +152,7 @@ static int deck_hidraw(char *path, size_t n) {   // the first hidraw whose HID_I
     closedir(d);
     return found;
 }
+static float g_rest;   // the accelerometer's magnitude at rest, m/s² (deck_imu_thread only)
 static void *deck_imu_thread(void *arg) {
     (void)arg; plat_thread_set_name("dm deck imu");
     const char *e = getenv("DM_DECK_IMU"); char path[64]; int logged_none = 0;
@@ -171,6 +172,12 @@ static void *deck_imu_thread(void *arg) {
             for (int i = 0; i < 3; i++) {
                 int16_t a = (int16_t)(r[24 + 2 * i] | r[25 + 2 * i] << 8), w = (int16_t)(r[30 + 2 * i] | r[31 + 2 * i] << 8);
                 acc[i] = a / 16384.f * 9.80665f; gyro[i] = w / 32768.f * 2000.f * 3.14159265f / 180.f;
+            }
+            {   // At rest the Thor's accelerometer reads 1.09 to 1.13 G through this path (InputPlumber's scaling), which would keep pad_motion.h from ever seeing the pad
+                // as still (it wants 1 ± 0.06 G) and so from trimming the gyro's rest offset. While the gyro is still, the magnitude's slow mean becomes the scale
+                float m = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]), w = sqrtf(gyro[0] * gyro[0] + gyro[1] * gyro[1] + gyro[2] * gyro[2]);
+                if (w < 0.03f && m > 6.f && m < 14.f) g_rest = g_rest > 0 ? g_rest + 0.002f * (m - g_rest) : m;
+                if (g_rest > 0) for (int i = 0; i < 3; i++) acc[i] *= 9.80665f / g_rest;
             }
             if (!nxhost_input_motion(dev, acc, gyro)) { close(fd); LOG("input: motion is off (DM_MOTION=0): the handheld's IMU is not read"); return NULL; }
         }
