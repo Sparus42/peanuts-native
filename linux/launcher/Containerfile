@@ -1,0 +1,7 @@
+# The build image for nxhost on ArmadaOS (no compiler on the device): `peanuts host build` makes it once as localhost/peanuts-build:44.
+# FFmpeg's headers come from RPM Fusion (its libavcodec major must match the device's: 62 on ArmadaOS 44, linux/README.md).
+FROM registry.fedoraproject.org/fedora:44
+RUN dnf install -y -q https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-44.noarch.rpm \
+ && dnf install -y -q gcc gcc-c++ cmake ninja-build python3 git zlib-devel SDL3-devel \
+        wayland-devel wayland-protocols-devel ffmpeg-devel \
+ && dnf clean all

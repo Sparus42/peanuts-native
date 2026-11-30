@@ -1,0 +1,76 @@
+"""Steam library artwork for a game, made from its icon (the 256x256 image in its .nup, or the one the Android app kept): the capsule (portrait), the
+wide capsule, the hero and the icon, in config/grid named after the shortcut's app id. Drawn with Qt (PySide6, which ArmadaOS ships) when it is there;
+without it only the icon is written, and Steam shows its own placeholder capsules."""
+import os
+from pathlib import Path
+
+SIZES = {'portrait': ('p.png', 600, 900), 'grid': ('.png', 920, 430), 'hero': ('_hero.png', 1920, 620)}
+
+
+def _icon_bytes(icon):
+    if icon is None:
+        return None
+    if isinstance(icon, (bytes, bytearray)):
+        return bytes(icon)
+    try:
+        return Path(icon).read_bytes()
+    except OSError:
+        return None
+
+
+def _qt():
+    try:
+        if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
+            os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6 import QtCore, QtGui
+    except ImportError:
+        return None
+    if QtGui.QGuiApplication.instance() is None:
+        _qt.app = QtGui.QGuiApplication([])
+    return QtCore, QtGui
+
+
+def make(grid, appid, name, icon):
+    """Writes the artwork; returns {kind: path}"""
+    grid = Path(grid)
+    data = _icon_bytes(icon)
+    if not data:
+        return {}
+    grid.mkdir(parents=True, exist_ok=True)
+    ext = '.jpg' if data[:2] == b'\xff\xd8' else '.png'
+    out = {}
+    icon_path = grid / f'{appid}_icon{ext}'
+    icon_path.write_bytes(data)
+    out['icon'] = icon_path
+    qt = _qt()
+    if qt is None:
+        return out
+    QtCore, QtGui = qt
+    img = QtGui.QImage.fromData(data)
+    if img.isNull():
+        return out
+    for kind, (suffix, w, h) in SIZES.items():
+        canvas = QtGui.QImage(w, h, QtGui.QImage.Format_RGB32)
+        p = QtGui.QPainter(canvas)
+        p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+        # the background: the icon covering the canvas, blurred (scaled down and up) and darkened
+        small = img.scaled(24, 24, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
+        p.drawImage(QtCore.QRect(0, 0, w, h), small.scaled(w, h, QtCore.Qt.KeepAspectRatioByExpanding, QtCore.Qt.SmoothTransformation))
+        p.fillRect(0, 0, w, h, QtGui.QColor(0, 0, 0, 110))
+        side = int(min(w, h) * (0.62 if kind != 'hero' else 0.7))
+        x, y = (w - side) // 2, (h - side) // 2 - (int(h * 0.06) if kind == 'portrait' else 0)
+        if kind == 'hero':
+            x = int(w * 0.08)
+        p.drawImage(QtCore.QRect(x, y, side, side), img)
+        if kind == 'portrait':
+            f = p.font()
+            f.setPixelSize(40)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QtGui.QColor('white'))
+            p.drawText(QtCore.QRect(30, y + side + 24, w - 60, h - (y + side + 24) - 20), QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop | QtCore.Qt.TextWordWrap, name)
+        p.end()
+        path = grid / f'{appid}{suffix}'
+        canvas.save(str(path))
+        out[kind] = path
+    return out

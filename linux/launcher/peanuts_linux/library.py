@@ -1,0 +1,157 @@
+"""The library: every game found in the game folders, grouped by base title ID, with its files, its pack and its state."""
+import os
+from pathlib import Path
+
+from . import nupinfo, pack as packmod
+from .paths import REPO
+
+GAME_EXT = ('.nup', '.nsp', '.xci', '.nsz', '.xcz')
+
+READY, NEEDS_PACK, NEEDS_SHADERS, NEEDS_NUP, NO_PROFILE, NO_FILE = 'ready', 'needs-pack', 'needs-shaders', 'needs-import', 'no-profile', 'no-game-file'
+STATE_TEXT = {READY: 'Ready', NEEDS_PACK: 'Prepare', NEEDS_SHADERS: 'Shaders need rebuilding', NEEDS_NUP: 'Prepare (import)',
+              NO_PROFILE: 'No profile', NO_FILE: 'Game file missing'}
+
+
+def profile_dir(tid):
+    d = REPO / 'dm' / 'games' / tid.upper()
+    return d if (d / 'game.tsv').is_file() else None
+
+
+def profile_name(tid):
+    d = profile_dir(tid)
+    if d is None:
+        return None
+    for line in (d / 'game.tsv').read_text(encoding='utf-8').splitlines():
+        k, _, v = line.partition('\t')
+        if k == 'name':
+            return v.strip()
+    return None
+
+
+def chain_version():
+    """The host's shader chain version (DMSH_VK_CHAIN), which a pack's shaders/v-<V> must match"""
+    h = REPO / 'dm/gfx/nvn/dmsh_chain_vk.h'
+    for line in h.read_text().splitlines():
+        if line.startswith('#define DMSH_VK_CHAIN '):
+            return line.split('"')[1]
+    return None
+
+
+class Game:
+    def __init__(self, tid):
+        self.title_id = tid
+        self.files = []          # nupinfo.Info of every file of this title (base, updates, add-ons)
+        self.pack = None         # packmod.Pack in use
+        self.pack_source = None  # 'own' | 'lepton'
+        self.lepton_pack = None  # a Lepton pack that can be copied
+        self.icon = None         # bytes or a Path
+        self.state = None
+        self.note = ''
+
+    @property
+    def name(self):
+        if self.pack is not None:
+            return self.pack.name
+        for f in self.files:
+            t = f.meta('title')
+            if t:
+                return t
+        return profile_name(self.title_id) or self.title_id
+
+    @property
+    def nups(self):
+        return [f for f in self.files if f.path.suffix.lower() == '.nup']
+
+    def game_file(self, chosen=None):
+        """The file the host plays: the chosen one, else the .nup with the RomFS the pack names, else the .nup with the newest update"""
+        if chosen and Path(chosen).exists():
+            return Path(chosen)
+        nups = self.nups
+        if not nups:
+            return None
+        if self.pack is not None:
+            sel = self.pack.romfs_selector()
+            for f in nups:
+                if f.package(sel) is not None:
+                    return f.path
+        return max(nups, key=lambda f: ((f.newest_update or 0), f.base_title_id == self.title_id)).path
+
+    def to_json(self):
+        return {'title_id': self.title_id, 'name': self.name, 'state': self.state, 'state_text': STATE_TEXT.get(self.state, self.state),
+                'note': self.note, 'files': [str(f.path) for f in self.files],
+                'pack': str(self.pack.dir) if self.pack else None, 'pack_source': self.pack_source,
+                'lepton_pack': str(self.lepton_pack.dir) if self.lepton_pack else None,
+                'profile': profile_dir(self.title_id) is not None}
+
+
+def walk(roots, depth=2):
+    for r in roots:
+        r = Path(os.path.expanduser(r))
+        if not r.is_dir():
+            continue
+        stack = [(r, 0)]
+        while stack:
+            d, lvl = stack.pop()
+            try:
+                entries = sorted(d.iterdir())
+            except OSError:
+                continue
+            for e in entries:
+                if e.name.startswith('.') or e.name.endswith('-work'):
+                    continue
+                if e.is_file() and e.suffix.lower() in GAME_EXT:
+                    yield e
+                elif e.is_dir() and lvl < depth:
+                    stack.append((e, lvl + 1))
+
+
+def scan(settings, dirs, lepton=None):
+    """{base title ID: Game}"""
+    games = {}
+    roots = list(settings['game_dirs']) + [str(dirs.games)]
+    for f in walk(roots):
+        info = nupinfo.read(f)
+        if info is None or not info.packages:
+            continue
+        tid = info.base_title_id
+        games.setdefault(tid, Game(tid)).files.append(info)
+    if lepton is not None:   # games with a Lepton pack but no file found yet still show, so the folder can be fixed
+        for p in lepton.packs():
+            games.setdefault(p.name.upper(), Game(p.name.upper()))
+    chain = chain_version()
+    for tid, g in games.items():
+        evaluate(g, settings, dirs, lepton, chain)
+    return games
+
+
+def evaluate(g, settings, dirs, lepton, chain=None):
+    chain = chain or chain_version()
+    own = packmod.find(dirs.pack(g.title_id))
+    lp = packmod.find(lepton.pack(g.title_id)) if lepton is not None else None
+    g.lepton_pack = lp
+    g.pack, g.pack_source = (own, 'own') if own else (None, None)
+    for f in g.files:
+        if g.icon is None and f.meta('icon'):
+            g.icon = f.meta('icon')
+    if g.icon is None and lepton is not None:
+        g.icon = lepton.icon(g.title_id)
+    if profile_dir(g.title_id) is None:
+        g.state, g.note = NO_PROFILE, 'This checkout has no profile for this game (dm/games/' + g.title_id + ')'
+        return g
+    gf = g.game_file(settings.game(g.title_id).get('game'))
+    if gf is None:
+        if g.files:
+            g.state, g.note = NEEDS_NUP, 'Only NSP files: Prepare imports them into a .nup first'
+        else:
+            g.state, g.note = NO_FILE, 'No game file in the game folders'
+        return g
+    if g.pack is None:
+        g.state = NEEDS_PACK
+        g.note = 'Copy the pack the Android app made under Lepton' if lp else 'No pack yet'
+        return g
+    if g.pack.shader_version != chain:
+        g.state = NEEDS_SHADERS
+        g.note = f'The pack\'s shaders are version {g.pack.shader_version or "none"}, this host needs {chain}'
+        return g
+    g.state, g.note = READY, ''
+    return g

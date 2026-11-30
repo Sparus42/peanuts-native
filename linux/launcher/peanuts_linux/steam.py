@@ -1,0 +1,255 @@
+"""Steam shortcuts (non-Steam games) for Peanuts games: shortcuts.vdf (Steam's binary key-value format) and the library artwork in config/grid.
+
+A Peanuts entry is one whose LaunchOptions are `run <title ID>` and whose Exe is a `peanuts` launcher; sync() adds, updates and removes only those, and keeps
+every other entry and every field it does not set (play time, tags, Steam's own fields) as it was. Each write keeps a backup of the file beside it first.
+Steam reads shortcuts.vdf when it starts, so a change shows after Steam restarts."""
+import os
+import re
+import shutil
+import struct
+import time
+import zlib
+from pathlib import Path
+
+from . import lepton as leptonmod
+
+T_MAP, T_STR, T_INT, T_FLOAT, T_PTR, T_WSTR, T_COLOR, T_U64, T_END, T_I64 = 0, 1, 2, 3, 4, 5, 6, 7, 8, 10
+RUN = re.compile(r'^run ([0-9A-Fa-f]{16})$')
+BACKUPS = 5
+
+
+class VdfError(Exception):
+    pass
+
+
+# ---- binary VDF: a node is a list of (type, key bytes, value): a list for a map, bytes otherwise ----
+
+def parse(b, i=0):
+    items = []
+    while True:
+        if i >= len(b):
+            raise VdfError('shortcuts.vdf ends inside a map')
+        t = b[i]
+        i += 1
+        if t == T_END:
+            return items, i
+        j = b.index(b'\0', i)
+        k = b[i:j]
+        i = j + 1
+        if t == T_MAP:
+            v, i = parse(b, i)
+        elif t == T_STR:
+            j = b.index(b'\0', i)
+            v = b[i:j]
+            i = j + 1
+        elif t in (T_INT, T_FLOAT, T_PTR, T_COLOR):
+            v = b[i:i + 4]
+            i += 4
+        elif t in (T_U64, T_I64):
+            v = b[i:i + 8]
+            i += 8
+        else:
+            raise VdfError(f'shortcuts.vdf: unknown type {t} at byte {i - 1}')
+        items.append((t, k, v))
+
+
+def serialize(items):
+    o = bytearray()
+    for t, k, v in items:
+        o += bytes([t]) + k + b'\0'
+        o += serialize(v) if t == T_MAP else (v + b'\0' if t == T_STR else v)
+    o.append(T_END)
+    return bytes(o)
+
+
+def load(path):
+    path = Path(path)
+    data = path.read_bytes() if path.is_file() else b'\x00shortcuts\x00\x08\x08'
+    top, end = parse(data)
+    if end != len(data) or serialize(top) != data:
+        raise VdfError(f'{path}: the file does not read back as it is; not changing it')
+    if not top or top[0][0] != T_MAP or top[0][1].lower() != b'shortcuts':
+        raise VdfError(f'{path}: no shortcuts map')
+    return top
+
+
+# ---- one entry ----
+
+def s32(u): return struct.unpack('<i', struct.pack('<I', u & 0xFFFFFFFF))[0]
+
+
+def appid_for(exe, name):
+    """The id Steam gives a non-Steam shortcut (unsigned 32 bits): its grid files are named after it, and steam://rungameid/ takes (id << 32) | 0x02000000"""
+    return zlib.crc32((exe + name).encode('utf-8')) | 0x80000000
+
+
+def get(entry, key, default=None):
+    for t, k, v in entry:
+        if k.lower() == key.lower().encode():
+            if t == T_STR:
+                return v.decode('utf-8', 'replace')
+            if t == T_INT:
+                return struct.unpack('<i', v)[0]
+            return v
+    return default
+
+
+def put(entry, key, value):
+    kb = key.encode()
+    if isinstance(value, str):
+        t, v = T_STR, value.encode('utf-8')
+    else:
+        t, v = T_INT, struct.pack('<i', value)
+    for i, (et, k, _) in enumerate(entry):
+        if k.lower() == kb.lower():
+            entry[i] = (t, k, v)
+            return
+    entry.append((t, kb, v))
+
+
+def new_entry(appid, name, exe, start, icon, options):
+    e = []
+    put(e, 'appid', s32(appid))
+    for k, v in (('AppName', name), ('Exe', exe), ('StartDir', start), ('icon', icon), ('ShortcutPath', ''), ('LaunchOptions', options)):
+        put(e, k, v)
+    for k, v in (('IsHidden', 0), ('AllowDesktopConfig', 1), ('AllowOverlay', 1), ('OpenVR', 0), ('Devkit', 0)):
+        put(e, k, v)
+    put(e, 'DevkitGameID', '')
+    put(e, 'DevkitOverrideAppID', 0)
+    put(e, 'LastPlayTime', 0)
+    put(e, 'FlatpakAppID', '')
+    e.append((T_MAP, b'tags', []))
+    return e
+
+
+def peanuts_tid(entry):
+    """The title ID a Peanuts entry runs, else None"""
+    m = RUN.match(get(entry, 'LaunchOptions', '') or '')
+    exe = (get(entry, 'Exe', '') or '').strip('"')
+    return m.group(1).upper() if m and Path(exe).name in ('peanuts', 'peanuts.sh') else None
+
+
+def is_manager(entry):
+    exe = (get(entry, 'Exe', '') or '').strip('"')
+    return Path(exe).name in ('peanuts', 'peanuts.sh') and (get(entry, 'LaunchOptions', '') or '').strip() == 'ui'
+
+
+# ---- where Steam keeps them ----
+
+def user_config(user=''):
+    """userdata/<id>/config of the given Steam user, else of the user with the newest localconfig.vdf"""
+    root = leptonmod.steam_root()
+    if root is None:
+        return None
+    ud = root / 'userdata'
+    if user:
+        return ud / str(user) / 'config'
+    best = None
+    for d in ud.iterdir() if ud.is_dir() else []:
+        lc = d / 'config' / 'localconfig.vdf'
+        if d.name.isdigit() and d.name != '0' and lc.is_file() and (best is None or lc.stat().st_mtime > best[0]):
+            best = (lc.stat().st_mtime, d / 'config')
+    return best[1] if best else None
+
+
+def backup(path):
+    path = Path(path)
+    if not path.is_file():
+        return None
+    b = path.with_name(f'shortcuts.vdf.peanuts-{time.strftime("%Y%m%d-%H%M%S")}')
+    shutil.copy2(path, b)
+    olds = sorted(path.parent.glob('shortcuts.vdf.peanuts-*'))
+    for o in olds[:-BACKUPS]:
+        o.unlink()
+    return b
+
+
+def write(path, top):
+    path = Path(path)
+    out = serialize(top)
+    parse(out)
+    tmp = path.with_suffix('.vdf.tmp')
+    tmp.write_bytes(out)
+    os.replace(tmp, path)
+
+
+class Wanted:
+    """A shortcut sync wants: a title ID, its name, and its artwork ({'icon': path, 'grid': path, 'portrait': path, 'hero': path, 'logo': path})"""
+
+    def __init__(self, tid, name, art=None):
+        self.tid, self.name, self.art = tid.upper(), name, art or {}
+
+
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False):
+    """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
+    writes artwork into config/grid. Returns a list of what changed ('added X', 'updated X', 'removed X')"""
+    config = Path(config)
+    path = config / 'shortcuts.vdf'
+    top = load(path)
+    sc = top[0][2]
+    exe_q = f'"{exe}"'
+    start = f'"{Path(exe).parent}/"'
+    want = {w.tid: w for w in wanted}
+    changes = []
+    keep = []
+    seen = set()
+    have_manager = False
+    for t, k, e in sc:
+        tid = peanuts_tid(e) if t == T_MAP else None
+        if t == T_MAP and is_manager(e):
+            have_manager = True
+            if not manager:
+                changes.append('removed Peanuts')
+                continue
+        if tid is None:
+            keep.append((t, k, e))
+            continue
+        if tid not in want or tid in seen:
+            changes.append(f'removed {get(e, "AppName")}')
+            continue
+        seen.add(tid)
+        w = want[tid]
+        before = serialize(e)
+        put(e, 'AppName', w.name)
+        put(e, 'Exe', exe_q)
+        put(e, 'StartDir', start)
+        if art_maker:
+            appid = get(e, 'appid') & 0xFFFFFFFF
+            w.art = art_maker(appid, w) or w.art
+        if w.art.get('icon'):
+            put(e, 'icon', str(w.art['icon']))
+        if serialize(e) != before:
+            changes.append(f'updated {w.name}')
+        keep.append((t, k, e))
+    for tid, w in want.items():
+        if tid in seen:
+            continue
+        appid = appid_for(exe_q, w.name)
+        if art_maker:
+            w.art = art_maker(appid, w) or w.art
+        keep.append((T_MAP, b'', new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')))
+        changes.append(f'added {w.name}')
+    if manager and not have_manager:
+        keep.append((T_MAP, b'', new_entry(appid_for(exe_q, 'Peanuts'), 'Peanuts', exe_q, start, '', 'ui')))
+        changes.append('added Peanuts')
+    # Steam numbers the entries 0, 1, 2...
+    top[0] = (top[0][0], top[0][1], [(t, str(i).encode(), e) for i, (t, _, e) in enumerate(keep)])
+    if changes and not dry_run:
+        config.mkdir(parents=True, exist_ok=True)
+        backup(path)
+        write(path, top)
+    return changes
+
+
+def entries(config):
+    """[(appid unsigned, name, title ID or 'ui' or None)] of config/shortcuts.vdf"""
+    top = load(Path(config) / 'shortcuts.vdf')
+    out = []
+    for t, _, e in top[0][2]:
+        if t == T_MAP:
+            out.append((get(e, 'appid', 0) & 0xFFFFFFFF, get(e, 'AppName', ''), 'ui' if is_manager(e) else peanuts_tid(e)))
+    return out
+
+
+def rungameid(appid):
+    return (appid << 32) | 0x02000000
