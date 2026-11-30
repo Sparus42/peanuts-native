@@ -254,7 +254,7 @@ void md_nv12(const vpx_image_t *im, uint8_t *dst, int w, int h) {
         for (; x < cw2 && 2 * x + 1 < w; x++) { o[2 * x] = u[x]; o[2 * x + 1] = v[x]; }
     }
 }
-#ifdef __ANDROID__   // the Vulkan replay's (vka_present.c), when it is linked in: 1 when the swapchain is BGRA
+#if DM_VK_REPLAY   // the Vulkan replay's (vka_present.c), when it is linked in: 1 when the swapchain is BGRA
 __attribute__((weak)) int vka_swap_rb(void);
 #define MD_SWAP_RB() (&vka_swap_rb && vka_swap_rb())
 #else   // Mach-O has no undefined weak reference without -U at link time: the Mac host and the unit tests never swap
