@@ -7,14 +7,18 @@
 #include "../pad_join.h"
 #include "input_android.h"
 #include "pad_motion.h"
+#ifdef __ANDROID__
 #include <android/looper.h>
+#endif
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __ANDROID__
 #include <android/sensor.h>
 #include <media/NdkMediaCodec.h>
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -398,8 +402,10 @@ void nxhost_ctrl_button(int what) {
 }
 
 // ---- Motion: ASensorManager on a looper thread of its own ----
+#ifdef __ANDROID__
 static pthread_mutex_t g_mo_mu = PTHREAD_MUTEX_INITIALIZER;   // start / stop
 static pthread_t g_mo_th; static _Atomic int g_mo_run; static ALooper *_Atomic g_mo_looper; static int g_mo_on;
+#endif
 static _Atomic int g_rotation = 1;   // a phone held in landscape, its top to the left, until the launcher says
 void nxhost_motion_sens(float f) { dm_motion_sens(f); }
 void nxhost_motion_rotation(int r) { atomic_store(&g_rotation, r & 3); }
@@ -419,6 +425,7 @@ bool nxhost_input_motion(int device, const float acc[3], const float gyro[3]) {
     pthread_mutex_unlock(&g_mu);
     return true;
 }
+#ifdef __ANDROID__
 static void *motion_thread(void *arg) {
     (void)arg; plat_thread_set_name("dm sensors");
     // PEANUTS: ALLOW_NON_CALLBACKS, not 0: the sensor queue below is added to this looper without a callback, which a looper prepared with 0 refuses ("Looper: Invalid attempt
@@ -498,6 +505,11 @@ void nxhost_motion_stop(void) {
     }
     pthread_mutex_unlock(&g_mo_mu);
 }
+#else
+// The Linux host (input_sdl.c): no phone sensors. A handheld's own gyroscope comes as its built-in controller's motion (nxhost_input_motion), as a controller's does
+bool nxhost_motion_start(void) { return false; }
+void nxhost_motion_stop(void) {}
+#endif
 
 // ---- Rumble: the host's snapshots (hle_haptics.h) go to a thread of their own, which calls the launcher ----
 static pthread_mutex_t g_rb_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_rb_cv = PTHREAD_COND_INITIALIZER;
@@ -579,7 +591,11 @@ static void cpu_line(const char *what) {
     memcpy(g_cpu, cur, (size_t)n * sizeof cur[0]); g_ncpu = n; g_cpu_at = now;
 }
 __attribute__((weak)) void peanuts_lifecycle(int suspended);   // PEANUTS: dm/peanuts/peanuts.c; absent in a build without it
+#ifdef __ANDROID__
 void vka_pso_pause(int on);   // PEANUTS: resume can precede the first guest frame
+#else
+__attribute__((weak)) void vka_pso_pause(int on) { (void)on; }   // the Linux host without the Vulkan replay (headless)
+#endif
 static void suspend_apply(const char *why) {
     int want = g_bg || g_pause;
     if (want == g_susp) return;
@@ -627,6 +643,9 @@ int nxhost_paused(void) {
 }
 
 // Which decoders the phone has, for a bring-up log (input_android.h): created and deleted at once
+#ifndef __ANDROID__
+void nxhost_codecs_log(void) {}   // the Linux host logs its FFmpeg decoders as it loads them (linux/host/av_ffmpeg.c)
+#else
 void nxhost_codecs_log(void) {
     static const char *types[] = {"video/avc", "video/hevc", "video/x-vnd.on2.vp8", "video/x-vnd.on2.vp9", "video/av01", "audio/mp4a-latm"};
     for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
@@ -636,6 +655,7 @@ void nxhost_codecs_log(void) {
         if (c) { if (name) AMediaCodec_releaseName(c, name); AMediaCodec_delete(c); }
     }
 }
+#endif
 
 // ---- Frame rate cap ----
 void dm_fps_target_set(int t, const char *src); int dm_fps_target(void); int dm_fps_lock_rates(void); int nvn_game_fps(void); int nxhost_fps_limit_get(void);
