@@ -225,7 +225,7 @@ void dm_gfx_ctl_env(const char *key, const char *val); int dm_gfx_ctl(const char
 #endif
 static void *ctl_main(void *arg) {
     const char *path = arg; long off = 0; char line[1100];
-#if defined(__ANDROID__)
+#if PLAT_LINUX_KERNEL   // Android and the Linux host: start at the end, so the lines of earlier runs are not replayed
     { FILE *f = fopen(path, "r"); if (f) { if (!fseek(f, 0, SEEK_END)) off = ftell(f); fclose(f); } }
 #endif
     for (;;) {
