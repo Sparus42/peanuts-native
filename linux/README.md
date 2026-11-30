@@ -58,5 +58,5 @@ On the Thor (Turnip, Adreno 740): the selftest passes on both screens (121 fps a
 | Audio output | silent sink at the real pace (`hle_audio.c`) | AAudio | PipeWire or ALSA |
 | AAC, H.264 | none: movies skip those tracks | AMediaCodec | FFmpeg / V4L2 |
 | Input | none | Android key events | evdev / SDL gamepad |
-| Companion second screen | runtime ticks; no window: `PN_COMPANION_DUMP` saves the page as PNG ([companions/README.md](companions/README.md)) | `dev.peanuts.CompanionPresentation` | a Wayland client of ArmadaOS's bottom-screen gamescope |
+| Companion second screen | a Wayland window on ArmadaOS's bottom-screen gamescope, with touch; or PNG files ([companions/README.md](companions/README.md)) | `dev.peanuts.CompanionPresentation` | haptics, controller focus mode |
 | Local wireless (co-op) | off (`NX_COOP_VENDOR=0`) | vendored module | build the module in |
