@@ -5,12 +5,28 @@
 #include "../front.h"
 #include <pthread.h>
 #include <stdatomic.h>
-static void *guest_thread(void *p) { ((void (*)(void))p)(); return NULL; }
+#if NXHOST_SDL
+// With SDL3 (NXHOST_SDL) the main thread pumps SDL's events while the guest runs: gamepads, the keyboard and audio device changes (dm/host/linux/input_sdl.c). Still no window
+#include <SDL3/SDL.h>
+void front_linux_input_start(void);
+void front_linux_on_sdl_event(const SDL_Event *e);
+#endif
+static _Atomic int g_guest_done;
+static void *guest_thread(void *p) { ((void (*)(void))p)(); atomic_store(&g_guest_done, 1); return NULL; }
 void front_run(void (*guest)(void)) {
     LOG("front end: headless Linux host, the guest runs on a thread of its own (no window: presents are dropped)");
+#if NXHOST_SDL
+    front_linux_input_start();
+#endif
     pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20);
     pthread_t t; if (pthread_create(&t, &a, guest_thread, (void *)guest)) die("front end: cannot start the guest thread");
     pthread_attr_destroy(&a);
+#if NXHOST_SDL
+    while (SDL_WasInit(SDL_INIT_EVENTS) && !atomic_load(&g_guest_done)) {   // without SDL (its gamepads would not start) the main thread only waits
+        SDL_Event e;
+        if (SDL_WaitEventTimeout(&e, 100)) do front_linux_on_sdl_event(&e); while (SDL_PollEvent(&e));
+    }
+#endif
     pthread_join(t, NULL);
 }
 void *front_metal_layer(void) { return NULL; }

@@ -105,7 +105,9 @@ uint64_t mtl_upload_bytes(void) { return 0; }
 uint64_t mtl_upload_ns_take(void) { return 0; }
 void mtl_pso_line(char *out, size_t n) { if (n) snprintf(out, n, "none (headless Linux host)"); }
 
-// ---- Hardware decoders: none. NULL / -1 are the answers of a phone whose AMediaCodec refuses the stream: the movie player skips the track ----
+// ---- Decoders: none without FFmpeg (NXHOST_FFMPEG=OFF; dm/host/linux/av_ffmpeg.c has them otherwise). NULL / -1 are the answers of a phone whose AMediaCodec refuses the
+// stream: the movie player skips the track ----
+#if !NXHOST_FFMPEG
 maac *maac_new(int *rate, int *ch, const uint8_t *asc, int asc_n) { (void)rate; (void)ch; (void)asc; (void)asc_n; RED("AAC decoding"); return NULL; }
 void maac_free(maac *m) { (void)m; }
 int maac_decode(maac *m, const uint8_t *p, int n, int64_t pts_us, int16_t *out, int max_vals) { (void)m; (void)p; (void)n; (void)pts_us; (void)out; (void)max_vals; return 0; }
@@ -117,3 +119,4 @@ void mavc_set_rgba(mavc *a) { (void)a; }
 int mavc_decode(mavc *a, const uint8_t *p, int n, int64_t pts_us) { (void)a; (void)p; (void)n; (void)pts_us; return -1; }
 int mavc_take(mavc *a, int flush, uint8_t *nv12, int w, int h, int64_t *pts_us) { (void)a; (void)flush; (void)nv12; (void)w; (void)h; (void)pts_us; return 0; }
 void mavc_drop(mavc *a) { (void)a; }
+#endif
