@@ -15,8 +15,8 @@ folder of `.nca` files or a `.zip`. ArmadaOS has Python, PySide6, SDL3 and podma
 
 ```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
-~/.local/share/peanuts/src/linux/launcher/install.sh     # ~/.local/bin/peanuts and a desktop entry
-peanuts ui                                               # or, in Game Mode, add ~/.local/bin/peanuts (launch options: ui) to Steam
+~/.local/share/peanuts/src/linux/launcher/install.sh     # ~/.local/bin/peanuts, a desktop entry, and the "Peanuts Native" Steam entry
+peanuts steam restart                                    # Steam shows the entry after it restarts; then open Peanuts Native (or run peanuts ui)
 ```
 
 The manager opens **Setup** on its first start (and whenever a step a game needs is missing; it is also the first button of the library). Each row is a
