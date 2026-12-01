@@ -28,6 +28,19 @@ def profile_name(tid):
     return None
 
 
+def profile_versions(tid):
+    """The update versions the profile has a build for (game.tsv's `build v<N>` rows; 0 = the base game), or None when it has no such rows"""
+    d = profile_dir(tid)
+    if d is None:
+        return None
+    vs = set()
+    for line in (d / 'game.tsv').read_text(encoding='utf-8').splitlines():
+        f = line.split('\t')
+        if len(f) >= 2 and f[0] == 'build' and f[1][:1] == 'v' and f[1][1:].isdigit():
+            vs.add(int(f[1][1:]))
+    return vs or None
+
+
 def chain_version():
     """The host's shader chain version (DMSH_VK_CHAIN), which a pack's shaders/v-<V> must match"""
     h = REPO / 'dm/gfx/nvn/dmsh_chain_vk.h'

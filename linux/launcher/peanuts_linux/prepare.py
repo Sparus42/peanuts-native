@@ -5,7 +5,7 @@ import re
 import shlex
 import shutil
 
-from . import pack as packmod
+from . import library, pack as packmod
 
 
 class PrepareError(Exception):
@@ -45,12 +45,22 @@ def folder_name(name):
     return re.sub(r'-{2,}', '-', name).strip(' -.')
 
 
-def _inputs(game, settings):
-    """The files a build starts from: the newest .nup that holds the game, else every NSP / XCI of the title (base, updates, add-ons)"""
+def _inputs(game, settings, log=print):
+    """The files a build starts from: the newest .nup that holds the game, else every NSP / XCI of the title (base, updates, add-ons) but the updates
+    the profile has no build for (a newer update than it knows: the builder would refuse it), so the newest update it knows is used, or the base game"""
     nups = [f for f in game.files if f.path.suffix.lower() == '.nup']
     if nups:
         return [max(nups, key=lambda f: ((f.newest_update or 0), f.path.stat().st_mtime)).path]
-    return [f.path for f in game.files]
+    known = library.profile_versions(game.title_id)
+    files = []
+    for f in game.files:
+        ups = [p.version for p in f.packages if p.kind == 'update']
+        if known is not None and ups and not any(v in known for v in ups):
+            have = ', '.join('base' if v == 0 else f'v{v}' for v in sorted(known))
+            log(f'{f.path.name}: the profile has no build for update v{max(ups)} (it has {have}), so it is left out')
+            continue
+        files.append(f.path)
+    return files
 
 
 def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None):
@@ -61,7 +71,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     from . import host as hostmod
     from .paths import REPO
     tid = game.title_id
-    inputs = _inputs(game, settings)
+    inputs = _inputs(game, settings, log)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')
     podman, img = hostmod.ensure_image(log)
@@ -92,7 +102,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     cout = '/data/' + str(Path(out).relative_to(dirs.root))
     script = 'set -e; git config --global --add safe.directory /src; '
     if ue_own_decoder(tid):
-        # an Unreal game the builder has no checked decoder for: the open-source Oodle worker it uses for its PC_DECODE games, built once into the
+        # a game with Oodle archives the builder has no checked decoder for: the open-source Oodle worker it uses for its PC_DECODE games, built once into the
         # checkout's peanuts/.build (where the builder keeps it), is given to it, so it decodes the archives here; pack_android.py still takes the
         # result only when every shader key is the profile's
         u = '/src/peanuts/.build/ooz/unoodle'
@@ -171,7 +181,7 @@ def capture_glslc(game, settings, dirs, log=print, jobs=None):
     Returns the folder"""
     import subprocess
     import time
-    from . import host as hostmod, library, run as runmod
+    from . import host as hostmod, run as runmod
     tid = game.title_id
     want = glslc_wanted(tid)
     work = dirs.work / f'{tid}-work'
@@ -258,17 +268,19 @@ def _shader_map(tid):
 
 
 def ue_own_decoder(tid):
-    """Whether the game's shaders are in Unreal archives the builder does not decode by itself (not in its PC_DECODE list): Prepare gives it the
-    open-source Oodle worker (DM_OODLE_OOZ), with which it decodes them as it does for the PC_DECODE games"""
+    """Whether the builder needs the open-source Oodle worker (DM_OODLE_OOZ) given to it for this game: Unreal archives it does not decode by itself (not
+    in its PC_DECODE list), and the games it refuses for want of a checked decoder (PC_REFUSE: New Pokémon Snap's DRPF archives, which drp.py decodes with
+    the worker). pack_android.py takes the worker's output only when every shader key is the profile's"""
     text = _shader_map(tid)
-    return bool(text) and '/ue_shaders/' in text and tid.upper() not in _builder_table('PC_DECODE')
+    if not text:
+        return False
+    return tid.upper() in _builder_table('PC_REFUSE') or ('/ue_shaders/' in text and tid.upper() not in _builder_table('PC_DECODE'))
 
 
 def pc_buildable(tid):
-    """Whether this device can make the game's pack: every game with a profile (shader_map.tsv) but the ones the builder refuses (PC_REFUSE). Unreal
-    games outside the builder's PC_DECODE list get the Oodle worker (ue_own_decoder); a game that compiles shaders at run time is booted to capture
-    them (capture_glslc)"""
-    return _shader_map(tid) is not None and tid.upper() not in _builder_table('PC_REFUSE')
+    """Whether this device can make the game's pack: every game with a profile (shader_map.tsv). Games with Oodle archives the builder has no checked
+    decoder for get the Oodle worker (ue_own_decoder); a game that compiles shaders at run time is booted to capture them (capture_glslc)"""
+    return _shader_map(tid) is not None
 
 
 def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=True, jobs=None):

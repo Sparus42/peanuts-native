@@ -346,6 +346,18 @@ class TestSteam(unittest.TestCase):
 
 
 class TestPrepare(unittest.TestCase):
+    def test_inputs_leave_out_unknown_updates(self):
+        tid = '01006AE02236C000'   # Double Dragon Revive: the profile has v0 and v65536
+        self.assertEqual(library.profile_versions(tid), {0, 65536})
+        with tempfile.TemporaryDirectory() as d:
+            names = [f'DDR [{tid}][v0][Base].nsp', 'DDR [01006AE02236C800][v65536][Update].nsp', 'DDR [01006AE02236C800][v196608][Update].nsp']
+            for n in names:
+                (Path(d) / n).write_bytes(b'')
+            g = library.Game(tid)
+            g.files = [nupinfo.from_name(Path(d) / n) for n in names]
+            got = [p.name for p in prepare._inputs(g, {}, log=lambda m: None)]
+            self.assertEqual(got, names[:2])
+
     def test_pc_buildable(self):
         from peanuts_linux import prepare
         self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
@@ -355,7 +367,8 @@ class TestPrepare(unittest.TestCase):
         self.assertTrue(prepare.ue_own_decoder('0100B7C00933A000'))
         self.assertFalse(prepare.ue_own_decoder('01003E601E324000'))  # DQ III: the builder decodes it by itself
         self.assertFalse(prepare.ue_own_decoder('010055D009F78000'))  # not an Unreal game
-        self.assertFalse(prepare.pc_buildable('0100F4300BF2C000'))   # New Pokémon Snap: refused by the builder
+        self.assertTrue(prepare.pc_buildable('0100F4300BF2C000'))    # New Pokémon Snap: DRPF archives, decoded here with the Oodle worker
+        self.assertTrue(prepare.ue_own_decoder('0100F4300BF2C000'))
         self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
 
     def test_glslc(self):
