@@ -1,0 +1,148 @@
+"""Starting a game: the host's environment as the Android launcher's GameActivity gives it, then the host, with one log per start."""
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import host as hostmod, library, pack as packmod
+
+LOGS_KEPT = 5
+
+
+class RunError(Exception):
+    pass
+
+
+def first_save(dirs, lepton, save_id, log=print):
+    """A title's save folder; the first time, Lepton's save of it is copied in when there is one (Lepton's is only read)"""
+    dest = dirs.save(save_id)
+    if dest.exists():
+        return dest
+    srcs = lepton.saves(save_id) if lepton is not None else []
+    dirs.saves.mkdir(parents=True, exist_ok=True)
+    for s in srcs:
+        d = dirs.saves / s.name
+        tmp = dirs.saves / f'.{s.name}.copy'
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(s, tmp, symlinks=True)
+        os.replace(tmp, d)
+        log(f'[peanuts] save: copied {s} to {d}')
+    dest.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def setup_files(dirs, lepton, log=print):
+    """keys/prod.keys and fonts/ from Lepton, when the data folder has none yet. Returns what it copied"""
+    done = []
+    if lepton is None:
+        return done
+    if lepton.keys and not (dirs.keys / 'prod.keys').is_file():
+        dirs.keys.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(lepton.keys, dirs.keys / 'prod.keys')
+        os.chmod(dirs.keys / 'prod.keys', 0o600)
+        done.append('keys')
+    if lepton.fonts and not (dirs.fonts / 'standard.ttf').is_file():
+        dirs.fonts.mkdir(parents=True, exist_ok=True)
+        for f in lepton.fonts.iterdir():
+            if f.is_file() and f.suffix.lower() == '.ttf':
+                shutil.copyfile(f, dirs.fonts / f.name)
+        done.append('fonts')
+    for d in done:
+        log(f'[peanuts] setup: copied the {d} from {lepton.prefix}')
+    return done
+
+
+def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
+    """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made"""
+    p = game.pack
+    gf = game.game_file(settings.game(game.title_id).get('game'))
+    if p is None or gf is None:
+        raise RunError(f'{game.name}: {library.STATE_TEXT.get(game.state, game.state)}. {game.note}')
+    problems = []
+    save_id = p.application or game.title_id
+    env = {
+        'DM_ROMFS': p.romfs_spec(gf),
+        'DM_SAVE': str(first_save(dirs, lepton, save_id, log) if prepare else dirs.save(save_id)),
+        'DM_TEMP': str(_mk(dirs.temp / game.title_id) if prepare else dirs.temp / game.title_id),
+        'DM_ROOT': str(_mk(dirs.sysroot) if prepare else dirs.sysroot),
+        'DM_CTL': str(dirs.root / 'ctl' / f'{game.title_id}.txt'),
+    }
+    links = p.aoc_links(gf, problems)
+    if prepare:
+        problems += packmod.make_links(dirs.aoc / game.title_id, links)
+    env['DM_AOC_DIR'] = str(dirs.aoc / game.title_id)
+    if (dirs.fonts / 'standard.ttf').is_file():
+        env['DM_FONT_DIR'] = str(dirs.fonts)
+    else:
+        problems.append('no firmware fonts (peanuts setup copies them from Lepton): the host uses the system font, Latin only')
+    env.update(hostmod.profile_files(host_dir, game.title_id))
+    env['DM_BUILD_COMMIT'] = host_dir.name
+    if prepare:
+        _mk(Path(env['DM_CTL']).parent)
+        Path(env['DM_CTL']).write_text('')
+    for line in settings.game(game.title_id).get('env', []):
+        k, eq, v = line.partition('=')
+        if eq and k.strip():
+            env[k.strip()] = v
+    return [str(host_dir / 'nxhost'), str(p.dir)], env, problems
+
+
+def _mk(d):
+    Path(d).mkdir(parents=True, exist_ok=True)
+    return Path(d)
+
+
+def _default_signals():
+    for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_DFL)
+
+
+def prune_logs(dirs, tid):
+    logs = sorted(dirs.logs.glob(f'{tid}-*.log'))
+    for f in logs[:-LOGS_KEPT]:
+        f.unlink()
+
+
+def run(tid, settings, dirs, lepton, wait=True):
+    tid = tid.upper()
+    dirs.logs.mkdir(parents=True, exist_ok=True)
+    log_path = dirs.logs / f'{tid}-{time.strftime("%Y%m%d-%H%M%S")}.log'
+    with open(log_path, 'w', buffering=1) as logf:
+        def log(s):
+            logf.write(s + '\n')
+        try:
+            setup_files(dirs, lepton, log)
+            games = library.scan(settings, dirs, lepton)
+            g = games.get(tid)
+            if g is None:
+                raise RunError(f'{tid} is not in the library (game folders: {", ".join(settings["game_dirs"])})')
+            if g.state not in (library.READY,) and not os.environ.get('PEANUTS_FORCE'):
+                raise RunError(f'{g.name}: {library.STATE_TEXT.get(g.state, g.state)}. {g.note}')
+            hd = hostmod.current(dirs)
+            if hd is None:
+                raise RunError('no host built yet: open Peanuts and update it, or run `peanuts host build`')
+            argv, env, problems = environment(g, settings, dirs, lepton, hd, log)
+        except (RunError, packmod.PackError, hostmod.HostError, OSError) as e:
+            log(f'[RED] [peanuts] {e}')
+            print(f'peanuts: {e}', file=sys.stderr)
+            return 1
+        log(f'[peanuts] {g.name} ({tid}), host {hd.name}, pack {g.pack.dir}')
+        for k in sorted(env):
+            log(f'[peanuts] {k}={env[k]}')
+        for pr in problems:
+            log(f'[RED] [peanuts] {pr}')
+        prune_logs(dirs, tid)
+        full = dict(os.environ)
+        full.update(env)
+        # Steam's reaper starts shortcuts with SIGINT and SIGQUIT ignored, and an ignored signal stays ignored across exec: give the host the defaults back
+        proc = subprocess.Popen(argv, env=full, stdout=logf, stderr=subprocess.STDOUT, cwd=env['DM_TEMP'], preexec_fn=_default_signals)
+        if not wait:
+            return proc
+        for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(s, lambda n, f: proc.send_signal(n))
+        rc = proc.wait()
+        log(f'[peanuts] the host ended: exit {rc}')
+        return rc

@@ -1,0 +1,296 @@
+"""Tests of the Linux game manager's backend: python3 -m unittest discover linux/launcher/tests (no device, no Steam, no podman needed)."""
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+REPO = HERE.parents[2]
+
+from peanuts_linux import host, library, nupinfo, pack, paths, run, steam, lepton as leptonmod  # noqa: E402
+
+TID = '010028600EBDA000'   # a profile the repository has (Super Mario 3D World + Bowser's Fury)
+
+
+def npdm(program_id):
+    b = bytearray(0x200)
+    b[0x80:0x84] = b'ACI0'
+    struct.pack_into('<Q', b, 0x90, program_id)
+    return bytes(b)
+
+
+def make_nup(folder, name, base_tid=TID, update=262144, addons=(1, 2)):
+    """A small .nup from a folder dump (dm/tools/nup_pack.py, raw), with a base, an update and add-ons"""
+    dump = Path(folder) / (name + '-dump')
+    t = int(base_tid, 16)
+    (dump / 'base/exefs').mkdir(parents=True)
+    (dump / 'base/exefs/main.npdm').write_bytes(npdm(t))
+    (dump / 'base/romfs').mkdir()
+    (dump / 'base/romfs/a.txt').write_text('base')
+    if update:
+        (dump / f'updates/{update}/exefs').mkdir(parents=True)
+        (dump / f'updates/{update}/exefs/main.npdm').write_bytes(npdm(t))
+        (dump / f'updates/{update}/romfs').mkdir()
+        (dump / f'updates/{update}/romfs/a.txt').write_text('update')
+    for n in addons:
+        d = dump / f'dlc/{t + 0x1000 + n:016x}/0/romfs'
+        d.mkdir(parents=True)
+        (d / 'x.txt').write_text(str(n))
+    out = Path(folder) / f'{name}.nup'
+    subprocess.run([sys.executable, str(REPO / 'dm/tools/nup_pack.py'), str(dump), str(out), '--raw'], check=True, capture_output=True)
+    return out
+
+
+def make_pack(folder, nup_name, aoc=(1, 2), shaders='c1eff1d2d8c1'):
+    p = Path(folder)
+    p.mkdir(parents=True, exist_ok=True)
+    rows = ['format\t1', f'title_id\t{TID}', 'name\tSuper Mario 3D World + Bowser\'s Fury', 'version\t262144', 'target\tandroid', 'modules\tmain sdk',
+            f'romfs\t{nup_name}:update/262144/romfs']
+    t = int(TID, 16)
+    rows += [f'aoc\t{n}\t{nup_name}:addon/{t + 0x1000 + n:016x}/romfs' for n in aoc]
+    if shaders:
+        rows.append(f'shaders\tshaders/v-{shaders}/dmsh_vk.lib')
+        (p / f'shaders/v-{shaders}').mkdir(parents=True)
+        (p / f'shaders/v-{shaders}/dmsh_vk.lib').write_bytes(b'lib')
+    (p / 'pack.tsv').write_text('\n'.join(rows) + '\n')
+    for m in ('main', 'sdk'):
+        (p / f'{m}.patched.bin').write_bytes(b'x')
+    return p
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.games = self.root / 'Games'
+        (self.games / 'SM3DW').mkdir(parents=True)
+        self.nup = make_nup(self.games / 'SM3DW', 'Super Mario 3D World')
+        self.lepton = leptonmod.Lepton(self.root / 'compatdata/123', 'dev.nxnative.android.peanuts')
+        make_pack(self.lepton.pack(TID), 'Super Mario 3D World.nup')
+        save = self.lepton.external / 'saves' / TID
+        save.mkdir(parents=True)
+        (save / 'GameData.bin').write_bytes(b'progress')
+        (self.lepton.internal / 'keys').mkdir(parents=True)
+        (self.lepton.internal / 'keys/prod.keys').write_text('k = 00\n')
+        (self.lepton.internal / 'firmware/fonts').mkdir(parents=True)
+        (self.lepton.internal / 'firmware/fonts/standard.ttf').write_bytes(b'ttf')
+        self.settings = paths.Settings(self.root / 'config/settings.json')
+        self.settings['game_dirs'] = [str(self.games)]
+        self.dirs = paths.Dirs(self.root / 'data')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+
+class TestNup(Fixture):
+    def test_packages(self):
+        info = nupinfo.read(self.nup)
+        self.assertEqual(info.source, 'toc')
+        self.assertEqual(info.base_title_id, TID)
+        self.assertEqual(sorted(info.selectors()), sorted(['base', 'update/262144', 'addon/010028600ebdb002', 'addon/010028600ebdb001']))
+        self.assertTrue(info.has_addon(1) and info.has_addon(2) and not info.has_addon(3))
+
+    def test_name_tags(self):
+        f = self.games / "Fire Emblem [010055D009F78800][v327680][UPD].nsp"
+        f.write_bytes(b'not a real nsp')
+        info = nupinfo.read(f)
+        self.assertEqual(info.source, 'name')
+        self.assertEqual(info.base_title_id, '010055D009F78000')
+        self.assertEqual(info.packages[0].kind, 'update')
+        self.assertEqual(info.packages[0].version, 327680)
+        self.assertEqual(nupinfo.base_of('010055D009F79005'), '010055D009F78000')
+
+
+class TestPack(Fixture):
+    def test_romfs_and_aoc(self):
+        p = pack.Pack(self.lepton.pack(TID))
+        self.assertEqual(p.romfs_spec(self.nup), f'{self.nup.resolve()}:update/262144/romfs')
+        self.assertEqual(p.shader_version, 'c1eff1d2d8c1')
+        problems = []
+        links = p.aoc_links(self.nup, problems)
+        self.assertEqual(links, {'1.nup': str(self.nup.resolve()), '2.nup': str(self.nup.resolve())})
+        self.assertEqual(problems, [])
+        failed = pack.make_links(self.root / 'aoc', links)
+        self.assertEqual(failed, [])
+        self.assertEqual(os.readlink(self.root / 'aoc/1.nup'), str(self.nup.resolve()))
+
+    def test_missing_addon(self):
+        p = pack.Pack(make_pack(self.root / 'p3', 'Super Mario 3D World.nup', aoc=(1, 3)))
+        problems = []
+        self.assertEqual(list(p.aoc_links(self.nup, problems)), ['1.nup'])
+        self.assertEqual(len(problems), 1)
+
+    def test_not_a_pack(self):
+        (self.root / 'bad').mkdir()
+        self.assertIsNone(pack.find(self.root / 'bad'))
+
+
+class TestLibrary(Fixture):
+    def test_states(self):
+        g = library.scan(self.settings, self.dirs, self.lepton)[TID]
+        self.assertEqual(g.state, library.NEEDS_PACK)
+        self.assertIsNotNone(g.lepton_pack)
+        from peanuts_linux import prepare
+        prepare.adopt(TID, self.dirs, self.lepton)
+        g = library.scan(self.settings, self.dirs, self.lepton)[TID]
+        expected = library.READY if library.chain_version() == 'c1eff1d2d8c1' else library.NEEDS_SHADERS
+        self.assertEqual(g.state, expected)
+        self.assertEqual(g.pack_source, 'own')
+        self.assertEqual(g.game_file(), self.nup)
+
+    def test_no_profile(self):
+        (self.games / 'other').mkdir()
+        make_nup(self.games / 'other', 'Other', base_tid='0100FFFFFFFF0000', update=0, addons=())
+        g = library.scan(self.settings, self.dirs, None)['0100FFFFFFFF0000']
+        self.assertEqual(g.state, library.NO_PROFILE)
+
+
+class TestRun(Fixture):
+    def test_environment(self):
+        from peanuts_linux import prepare
+        prepare.adopt(TID, self.dirs, self.lepton)
+        run.setup_files(self.dirs, self.lepton, log=lambda m: None)
+        self.assertTrue((self.dirs.keys / 'prod.keys').is_file())
+        hd = self.dirs.host / 'abc'
+        (hd / 'profiles').mkdir(parents=True)
+        (hd / 'nxhost').write_bytes(b'')
+        (hd / 'profiles' / f'{TID}.profile.bin').write_bytes(b'p')
+        (hd / 'profiles' / f'{TID}.seed').write_bytes(b'')
+        self.settings.game(TID)['env'] = ['DM_DECK_IMU=0']
+        g = library.scan(self.settings, self.dirs, self.lepton)[TID]
+        argv, env, problems = run.environment(g, self.settings, self.dirs, self.lepton, hd, log=lambda m: None)
+        self.assertEqual(argv, [str(hd / 'nxhost'), str(self.dirs.pack(TID))])
+        self.assertEqual(env['DM_ROMFS'], f'{self.nup.resolve()}:update/262144/romfs')
+        self.assertEqual(env['DM_PROFILE_PATH'], str(hd / 'profiles' / f'{TID}.profile.bin'))
+        self.assertEqual(env['DM_PROFILE_SEED'], '')
+        self.assertEqual(env['DM_DECK_IMU'], '0')
+        self.assertEqual(env['DM_FONT_DIR'], str(self.dirs.fonts))
+        self.assertEqual((Path(env['DM_SAVE']) / 'GameData.bin').read_bytes(), b'progress')   # Lepton's save, copied
+        self.assertTrue((self.lepton.external / 'saves' / TID / 'GameData.bin').is_file())    # and left where it was
+        self.assertEqual(sorted(os.listdir(env['DM_AOC_DIR'])), ['1.nup', '2.nup'])
+        self.assertEqual(problems, [])
+        # a save that is there already is never replaced
+        (Path(env['DM_SAVE']) / 'GameData.bin').write_bytes(b'newer')
+        run.environment(g, self.settings, self.dirs, self.lepton, hd, log=lambda m: None)
+        self.assertEqual((Path(env['DM_SAVE']) / 'GameData.bin').read_bytes(), b'newer')
+
+
+class TestSteam(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def other_entry(self):
+        e = steam.new_entry(steam.appid_for('"/usr/bin/foo"', 'Foo'), 'Foo', '"/usr/bin/foo"', '"/usr/bin/"', '', '')
+        steam.put(e, 'LastPlayTime', 12345)
+        top = [(steam.T_MAP, b'shortcuts', [(steam.T_MAP, b'0', e)])]
+        (self.cfg / 'shortcuts.vdf').write_bytes(steam.serialize(top))
+
+    def test_appid(self):
+        # the id addshortcut.py gave the hand-made Super Mario 3D World shortcut on the Thor (rungameid 12524121959404929024)
+        a = steam.appid_for('"/var/home/armada/nxbuild-gfx/launch-smb.sh"', 'Peanuts: Super Mario 3D World')
+        self.assertEqual(steam.rungameid(a), 12524121959404929024)
+
+    def test_sync(self):
+        self.other_entry()
+        before = (self.cfg / 'shortcuts.vdf').read_bytes()
+        ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')])
+        self.assertEqual(ch, ['added Mario', 'added FE', 'added Peanuts Native'])
+        self.assertEqual(len(list(self.cfg.glob('shortcuts.vdf.peanuts-*'))), 1)
+        ents = steam.entries(self.cfg)
+        self.assertEqual([(n, t) for _, n, t in ents], [('Foo', None), ('Mario', TID), ('FE', '010055D009F78000'), ('Peanuts Native', 'ui')])
+        # again: nothing to do
+        self.assertEqual(steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')]), [])
+        # one game gone, the other renamed: its app id (and so its artwork and play time) is kept
+        old_id = ents[1][0]
+        ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Super Mario')])
+        self.assertEqual(sorted(ch), ['removed FE', 'updated Super Mario'])
+        ents = steam.entries(self.cfg)
+        self.assertEqual([(a, n) for a, n, t in ents if t == TID], [(old_id, 'Super Mario')])
+        # the other shortcut is byte for byte what it was
+        top = steam.load(self.cfg / 'shortcuts.vdf')
+        top0 = steam.parse(before)[0]
+        self.assertEqual(steam.serialize(top[0][2][0][2]), steam.serialize(top0[0][2][0][2]))
+
+    def test_hand_made_replaced(self):
+        legacy = steam.new_entry(steam.appid_for('"/home/x/launch-smb.sh"', 'Peanuts: Super Mario 3D World'), 'Peanuts: Super Mario 3D World',
+                                 '"/home/x/launch-smb.sh"', '"/home/x/"', '', '')
+        (self.cfg / 'shortcuts.vdf').write_bytes(steam.serialize([(steam.T_MAP, b'shortcuts', [(steam.T_MAP, b'0', legacy)])]))
+        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
+        self.assertEqual(ch, ['removed the hand-made Peanuts: Super Mario 3D World', 'added Mario'])
+        self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
+
+    def test_armada_launch_prefix(self):
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')])
+        top = steam.load(self.cfg / 'shortcuts.vdf')
+        for t, k, e in top[0][2]:   # what ArmadaOS makes of them after Steam starts, with lower-case keys
+            opts = steam.get(e, 'LaunchOptions')
+            e[:] = [(et, ek.lower(), ev) for et, ek, ev in e]
+            steam.put(e, 'launchoptions', '/usr/libexec/armada/armada-game-launch %command% ' + opts)
+        steam.write(self.cfg / 'shortcuts.vdf', top)
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')]), [])
+        self.assertEqual([t for _, _, t in steam.entries(self.cfg)], [TID, 'ui'])
+        self.assertTrue(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'LaunchOptions').startswith('/usr/libexec/armada/'))
+
+    def test_empty_file(self):
+        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
+        self.assertEqual(ch, ['added Mario'])
+        self.assertEqual(steam.entries(self.cfg)[0][2], TID)
+
+
+class TestPrepare(unittest.TestCase):
+    def test_pc_buildable(self):
+        from peanuts_linux import prepare
+        self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
+        self.assertFalse(prepare.pc_buildable('010055D009F78000'))   # Fire Emblem: Three Houses: GLSLC capture on the device
+        self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
+
+    def test_module_target(self):
+        from peanuts_linux import companion
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / 'native/modules/CMakeLists.txt'
+            f.parent.mkdir(parents=True)
+            f.write_text('dsmod_add_module(dsmod-fe3h EXCLUDE_FROM_ALL\n    TITLE 010055D009F78000\n    SOURCES a.cpp\n    EXPORTS x)\n'
+                         'dsmod_add_module(dsmod-smo EXCLUDE_FROM_ALL\n    TITLE 0100000000010000\n    SOURCES ${X}/b.cpp\n    EXPORTS y)\n')
+            self.assertEqual(companion.module_target(t, '0100000000010000'), 'dsmod-smo')
+            self.assertEqual(companion.module_target(t, '010055d009f78000'), 'dsmod-fe3h')
+            self.assertIsNone(companion.module_target(t, '0100000000020000'))
+
+
+class TestHost(unittest.TestCase):
+    def test_pairs_and_profiles(self):
+        b = host.pairs(REPO / 'dm/games' / TID)
+        self.assertEqual(len(b) % 16, 0)
+        self.assertGreater(len(b), 0)
+        with tempfile.TemporaryDirectory() as t:
+            made = host.make_profiles(Path(t), only={TID}, log=lambda m: None)
+            self.assertEqual(made, [TID])
+            self.assertTrue((Path(t) / f'{TID}.profile.bin').stat().st_size > 0)
+            self.assertTrue((Path(t) / f'{TID}.pairs').stat().st_size == len(b))
+
+
+
+class TestHostPrune(unittest.TestCase):
+    def test_build_folder_is_not_a_host(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = paths.Dirs(Path(t))
+            for i, n in enumerate(['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'build']):
+                (d.host / n).mkdir(parents=True)
+                (d.host / n / 'nxhost').write_text('')
+                os.utime(d.host / n / 'nxhost', (i, i))
+                os.utime(d.host / n, (1000 + i, 1000 + i))
+            (d.host / 'current').symlink_to('bbbbbbbbbbbb')
+            self.assertEqual([p.name for p in host.builds(d)], ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
+            host.prune(d, keep=2)
+            self.assertTrue((d.host / 'aaaaaaaaaaaa').is_dir())
+            self.assertTrue((d.host / 'build').is_dir())
+
+if __name__ == '__main__':
+    unittest.main()
