@@ -13,7 +13,7 @@
 // is set to 1 here, in the environment, because SDL reads it from there and not from its hints (a value already set wins).
 // The Thor's gyroscope: InputPlumber reads the IMU (ADSP, through FastRPC) and puts it, mount matrix and calibration applied, into a Steam Deck–format HID device of its own
 // (uhid, 28de:12f0 "Generic Steam Controller", a hidraw node the user may read) for Steam Input; Steam's virtual pad carries no motion. deck_imu_thread reads that hidraw
-// alongside Steam (hidraw gives each reader every report) and feeds its accelerometer and gyroscope to the built-in pad's player (the first 28de:11ff pad). Deck report 0x09:
+// alongside Steam (hidraw gives each reader every report) and feeds its accelerometer and gyroscope to the built-in pad's player (the first Valve pad: 28de:11ff from InputPlumber, or Steam Input's own pad when Steam starts the game). Deck report 0x09:
 // int16 accelerometer x, y, z at bytes 24, 26, 28 (16384 = 1 G) and gyroscope at 30, 32, 34 (32768 = 2000 °/s), in the frame Android's controllers use (x right, y to the top
 // edge, z out of the face), so they go to nxhost_input_motion as they are. DM_DECK_IMU=0 leaves it off; DM_DECK_IMU=<path> names the hidraw node.
 // The keyboard is one more pad (KEYBOARD_DEVICE): arrows for the D-pad, X / Z / S / A for A / B / X / Y as a Switch places them, Q / W for L / R, 1 / 2 for ZL / ZR, Enter for
@@ -39,7 +39,7 @@
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   // g_pads: the event thread changes it, the rumble thread reads it
 static struct { SDL_JoystickID id; SDL_Gamepad *g; float acc[3]; int have_acc, rumble, letters; } g_pads[MAXPADS];
 static int g_started, g_keyboard = -1;
-static _Atomic int g_builtin = -1;   // the SDL id of the handheld's own controls (the first Steam virtual pad), whose player the Deck-format IMU drives
+static _Atomic int g_builtin = -1;   // the SDL id of the handheld's own controls (the first Valve pad: InputPlumber's 28de:11ff, or Steam Input's 28de:12f0 under Steam), whose player the Deck-format IMU drives
 
 static int pad_index(SDL_JoystickID id) { for (int i = 0; i < MAXPADS; i++) if (g_pads[i].g && g_pads[i].id == id) return i; return -1; }
 
@@ -139,9 +139,12 @@ static void pad_added(SDL_JoystickID id) {
     if (k < 0) { LOG("[RED] input: more than %d gamepads: %s left out", MAXPADS, name); SDL_CloseGamepad(g); return; }
     int p = nxhost_input_device_added((int)id, name, letters);
     int expected = -1;
-    if (SDL_GetGamepadVendor(g) == 0x28de && SDL_GetGamepadProduct(g) == 0x11ff) atomic_compare_exchange_strong(&g_builtin, &expected, (int)id);
-    LOG("input: SDL gamepad %u: %s (%04x:%04x, %s), face buttons by %s%s%s, player %d", (unsigned)id, name, SDL_GetGamepadVendor(g), SDL_GetGamepadProduct(g),
-        SDL_GetGamepadPath(g) ? SDL_GetGamepadPath(g) : "no path", letters ? "their letters" : "position", rumble_cap ? ", rumble" : "", motion ? ", gyroscope and accelerometer" : "", p + 1);
+    // The handheld's controls are Valve's: InputPlumber's pad (28de:11ff) outside Steam, Steam Input's own pad (under Game Mode
+    // 28de:12f0 "SteamOS Handheld Controller") when Steam starts the game
+    if (SDL_GetGamepadVendor(g) == 0x28de) atomic_compare_exchange_strong(&g_builtin, &expected, (int)id);
+    LOG("input: SDL gamepad %u: %s (%04x:%04x, %s), face buttons by %s%s%s%s, player %d", (unsigned)id, name, SDL_GetGamepadVendor(g), SDL_GetGamepadProduct(g),
+        SDL_GetGamepadPath(g) ? SDL_GetGamepadPath(g) : "no path", letters ? "their letters" : "position", rumble_cap ? ", rumble" : "", motion ? ", gyroscope and accelerometer" : "",
+        atomic_load(&g_builtin) == (int)id ? ", the handheld's IMU" : "", p + 1);
 }
 static void pad_removed(SDL_JoystickID id) {
     pthread_mutex_lock(&g_mu);
@@ -180,7 +183,7 @@ static void *deck_imu_thread(void *arg) {
             sleep(2); continue;
         }
         LOG("input: the handheld's gyroscope and accelerometer from %s (InputPlumber's Steam Deck–format device)", path); logged_none = 0;
-        uint8_t r[64]; ssize_t n;
+        uint8_t r[64]; ssize_t n; int first = 0;
         while ((n = read(fd, r, sizeof r)) > 0) {
             if (n < 36 || r[0] != 1 || r[2] != 9) continue;   // the Deck state report only
             int dev = atomic_load(&g_builtin); if (dev < 0) continue;
@@ -189,6 +192,7 @@ static void *deck_imu_thread(void *arg) {
                 int16_t a = (int16_t)(r[24 + 2 * i] | r[25 + 2 * i] << 8), w = (int16_t)(r[30 + 2 * i] | r[31 + 2 * i] << 8);
                 acc[i] = a / 16384.f * 9.80665f; gyro[i] = w / 32768.f * 2000.f * 3.14159265f / 180.f;
             }
+            if (!first++) LOG("input: the handheld's IMU drives SDL gamepad %d (player %d)", dev, nxhost_input_device_player(dev) + 1);
             if (!nxhost_input_motion(dev, acc, gyro)) { close(fd); LOG("input: motion is off (DM_MOTION=0): the handheld's IMU is not read"); return NULL; }
         }
         close(fd);
