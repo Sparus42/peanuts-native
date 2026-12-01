@@ -46,7 +46,7 @@ release `.dsmod.zip`, or a package folder from the repository (then `--version` 
 ## Seeing the page
 
 **On a second screen.** The page is a Wayland window (`dm/peanuts/peanuts_page_wayland.c`) on a display of its own, on its own thread: `PN_COMPANION_DISPLAY`
-names it (a socket name in `$XDG_RUNTIME_DIR` or a path; `off` for none), else ArmadaOS's bottom screen is used when `$XDG_RUNTIME_DIR/gamescope-secondary`
+names it (a socket name in `$XDG_RUNTIME_DIR` or a path; `off`, `0`, `no` or `false` for none; `on`, `1`, `yes`, `true` or `auto` as unset), else ArmadaOS's bottom screen is used when `$XDG_RUNTIME_DIR/gamescope-secondary`
 exists. It polls the frame at 30 Hz as the Android launcher does (which keeps the page "shown" for the runtime), draws each new frame into a `wl_shm` buffer of the
 frame's size (the compositor scales it to the panel), tells the host the panel's size from the toplevel's configure, and sends every `wl_touch` finger to
 `nxhost_peanuts_touch`, scaled to that size. When the display goes away it hides the page and connects again every second. It is plain libwayland-client
