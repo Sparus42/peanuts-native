@@ -4,16 +4,22 @@ Testers on ArmadaOS (and other aarch64 Linux) get the host prebuilt from a GitHu
 
 ## What a release holds
 
-`peanuts-linux-<version>-aarch64.tar.gz` and `SHA256SUMS`, made by [build.sh](build.sh) in the manager's build image
-([linux/launcher/Containerfile](../launcher/Containerfile), Fedora 44, so glibc, SDL3 and the FFmpeg headers match ArmadaOS):
+`peanuts-linux-aarch64.tar.gz`, `install-peanuts.sh` and `SHA256SUMS`, made by [build.sh](build.sh) in the manager's build image
+([linux/launcher/Containerfile](../launcher/Containerfile), Fedora 44, so glibc, SDL3 and the FFmpeg headers match ArmadaOS). The archive is the
+whole install, one folder `peanuts-linux/` (about 90 MB packed):
 
 | File | What it is |
 |---|---|
-| `nxhost` | the generic host (`-DNX_GENERIC_HOST=ON`), as `peanuts host build` makes it |
-| `profiles/` | every game's runtime profile, made from the same commit (a host and profiles of different schemas are a hard stop) |
-| `nximport_cli` | the importer's command, for Setup's firmware fonts |
-| `commit`, `version` | the commit it was built from and the release version |
-| `licenses/` | the repository's licence and those of the third-party code compiled into `nxhost` |
+| `install.sh` | installs this package for the user ([install.sh](install.sh)) |
+| `host/nxhost` | the generic host (`-DNX_GENERIC_HOST=ON`), as `peanuts host build` makes it |
+| `host/profiles/` | every game's runtime profile, made from the same commit (a host and profiles of different schemas are a hard stop) |
+| `host/nximport_cli` | the importer's command, for Setup's firmware fonts |
+| `host/licenses/` | the repository's licence and those of the third-party code compiled into `nxhost` |
+| `src/` | the source tree at that commit without `android/`, `docs/`, `wiki/`, `dm/ios/`, `dm/mac/` and `.github/`: the manager, and the pack builder and game profiles Prepare uses |
+| `commit`, `version`, `release` | the commit it was built from, the version, and `<owner/repo> <tag>` |
+
+`install-peanuts.sh` ([source](install-peanuts.sh)) is the one-line install: it downloads the archive and `SHA256SUMS` of the release it came from
+(`releases/latest/download/`, so the newest), checks the sum, unpacks it and runs its `install.sh`.
 
 Not in it: FFmpeg and SDL3 (the device's own, loaded at run time), Lossless Scaling frame generation (GPL, not in the Linux build), and `unoodle`
 (`dm/third_party/ooz`, GPL-3.0), which is still built from source on the device when a game needs it. Nothing of a game, keys or firmware.

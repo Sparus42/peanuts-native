@@ -7,8 +7,11 @@ whatever its tag is called, and the newest published one wins. The manager follo
   prerelease   the same, releases GitHub marks as prereleases included
   main         origin's main branch, its host built here in the build container (as before releases)
 
-A checkout and a host always come from the same commit: a downloaded host goes to host/<commit>/, the folder `peanuts host build` would make for it.
-A release without an archive (or none at all yet) falls back to building here."""
+Two kinds of install:
+- a release package (what testers get; no git): the archive holds the host and the Linux part of the source tree (src/), unpacked into
+  <data>/app/<commit> with <data>/app/current pointing at the one ~/.local/bin/peanuts runs, and the host into host/<commit>. An update replaces both.
+- a git clone (development, and the main channel): the checkout is moved to the release's tag and only the archive's host is used.
+A source tree and a host always come from the same commit."""
 import hashlib
 import json
 import os
@@ -24,7 +27,7 @@ from . import host as hostmod
 from .paths import REPO
 
 CHANNELS = ('release', 'prerelease', 'main')
-ARCHIVE = re.compile(r'^peanuts-linux-.+-aarch64\.tar\.gz$')
+ARCHIVE = re.compile(r'^peanuts-linux-(?:.+-)?aarch64\.tar\.gz$')
 DEFAULT_REPO = 'Sparus42/peanuts-native'
 UPSTREAM = 'igawa6/peanuts-native'
 
@@ -115,7 +118,7 @@ def installed(dirs):
     """(repo, tag) of the release the current host came from, when the checkout is still at its commit; else None"""
     hd = hostmod.current(dirs)
     f = hd / 'release' if hd else None
-    if f is None or not f.is_file() or hd.name != hostmod.commit():
+    if f is None or not f.is_file() or hd.name != current_commit(dirs):
         return None
     c = f.read_text().split()
     return (c[0], c[1]) if len(c) == 2 else None
@@ -126,7 +129,7 @@ def describe(dirs):
     cur = installed(dirs)
     if cur:
         return label({'repo': cur[0], 'tag': cur[1]})
-    return f'main {hostmod.commit()}'
+    return f'main {current_commit(dirs)}'
 
 
 def _tracked_changes():
@@ -175,16 +178,21 @@ def _sums(rel):
     return out
 
 
-def install_host(dirs, rel, log=print):
-    """Downloads the release's archive (checked against its sha256), unpacks it into host/<commit> and makes it current. The checkout must be at the
-    release's tag. Returns the host folder"""
-    c = hostmod.commit()
-    have = dirs.host / c
-    if (have / 'nxhost').is_file():
-        log(f'host {c} ({label(rel)}) is already here')
-        (have / 'release').write_text(f'{rel["repo"]} {rel["tag"]}\n')
-        hostmod.use(dirs, c)
-        return have
+def packaged():
+    """True when this source tree is a release package (no git): updates replace the whole package, not only the host"""
+    return not (REPO / '.git').exists()
+
+
+def current_commit(dirs):
+    """The commit of the source tree games and the next start of the manager use: the current package, else this tree"""
+    f = dirs.root / 'app' / 'current' / 'commit'
+    if packaged() and f.is_file():
+        return f.read_text().strip()
+    return hostmod.commit()
+
+
+def download(dirs, rel, log=print):
+    """The release's archive into the data folder, checked against its sha256; returns its path"""
     names = [n for n in rel['assets'] if ARCHIVE.match(n)]
     if len(names) != 1:
         raise ReleaseError(f'{label(rel)} has no Linux archive')
@@ -192,46 +200,116 @@ def install_host(dirs, rel, log=print):
     want = _sums(rel).get(name)
     if not want:
         raise ReleaseError(f'{label(rel)} has no checksum for {name}')
-    dirs.host.mkdir(parents=True, exist_ok=True)
-    part = dirs.host / '.download.tar.gz'
+    dirs.root.mkdir(parents=True, exist_ok=True)
+    part = dirs.root / '.download.tar.gz'
     h, n = hashlib.sha256(), 0
     log(f'downloading {name}')
-    with _get(rel['assets'][name][0], 'application/octet-stream') as r, open(part, 'wb') as f:
-        while chunk := r.read(1 << 20):
-            h.update(chunk)
-            f.write(chunk)
-            n += len(chunk)
+    try:
+        with _get(rel['assets'][name][0], 'application/octet-stream') as r, open(part, 'wb') as f:
+            while chunk := r.read(1 << 20):
+                h.update(chunk)
+                f.write(chunk)
+                n += len(chunk)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
     if h.hexdigest() != want:
         part.unlink()
         raise ReleaseError(f'{name}: checksum mismatch (got {h.hexdigest()}, expected {want})')
     log(f'{n >> 20} MB, sha256 checked')
-    tmp = dirs.host / f'.{c}.new'
+    return part
+
+
+def _top(folder):
+    """The package folder of an unpacked archive (host/nxhost and commit in it)"""
+    tops = [p for p in Path(folder).iterdir() if p.is_dir()]
+    if len(tops) == 1 and (tops[0] / 'host' / 'nxhost').is_file() and (tops[0] / 'commit').is_file():
+        return tops[0]
+    raise ReleaseError('the archive is not a Peanuts Linux package (no host/nxhost)')
+
+
+def _move_or_copy(src, dest, copy):
+    tmp = dest.parent / f'.{dest.name}.new'
+    shutil.rmtree(tmp, ignore_errors=True)
+    if copy:
+        shutil.copytree(src, tmp, symlinks=True)
+    else:
+        os.replace(src, tmp)
+    shutil.rmtree(dest, ignore_errors=True)
+    os.replace(tmp, dest)
+    os.utime(dest)   # hosts and packages are ordered by this: the archive's own time is the CI build's
+
+
+def _switch(link, name):
+    tmp = link.parent / f'.{link.name}.new'
+    if tmp.is_symlink() or tmp.exists():
+        tmp.unlink()
+    os.symlink(name, tmp)
+    os.replace(tmp, link)
+
+
+def place(dirs, top, release_id, with_src, log=print, copy=False):
+    """Installs an unpacked package: its host into host/<commit> and, with_src, its source tree into app/<commit>; both made current.
+    release_id: 'owner/repo tag'. copy: leave the package folder as it is (install.sh runs from it). Returns the commit"""
+    top = Path(top)
+    c = (top / 'commit').read_text().strip()
+    if not with_src and c != hostmod.commit():
+        raise ReleaseError(f'the package was built from {c}, this checkout is at {hostmod.commit()}')
+    hd = dirs.host / c
+    if not (hd / 'nxhost').is_file():
+        dirs.host.mkdir(parents=True, exist_ok=True)
+        _move_or_copy(top / 'host', hd, copy)
+        for exe in ('nxhost', 'nximport_cli'):
+            if (hd / exe).is_file():
+                os.chmod(hd / exe, 0o755)
+    (hd / 'release').write_text(release_id + '\n')
+    hostmod.use(dirs, c)
+    hostmod.prune(dirs, keep=2)
+    if with_src:
+        app = dirs.root / 'app'
+        app.mkdir(parents=True, exist_ok=True)
+        if not (app / c / 'commit').is_file():
+            _move_or_copy(top / 'src', app / c, copy)
+            (app / c / 'commit').write_text(c + '\n')
+        _switch(app / 'current', c)
+        prune_app(dirs)
+    log(f'Peanuts {label(dict(zip(("repo", "tag"), release_id.split())))} ({c}) installed')
+    return c
+
+
+def prune_app(dirs, keep=2):
+    """Old packages: the newest `keep`, the current one and the one this manager runs from stay"""
+    app = dirs.root / 'app'
+    cur = (app / 'current').resolve()
+    pkgs = sorted((p for p in app.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith('.')), key=lambda p: p.stat().st_mtime)
+    for p in pkgs[:-keep]:
+        if p.resolve() not in (cur, REPO.resolve()):
+            shutil.rmtree(p, ignore_errors=True)
+
+
+def install_release(dirs, rel, log=print, with_src=None):
+    """Downloads a release and installs its host (and, for a package install, its source tree). Returns the commit"""
+    with_src = packaged() if with_src is None else with_src
+    part = download(dirs, rel, log)
+    tmp = dirs.root / '.unpack'
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
     try:
         with tarfile.open(part, 'r:gz') as t:
             t.extractall(tmp, filter='data')
-        tops = [p for p in tmp.iterdir() if p.is_dir()]
-        if len(tops) != 1 or not (tops[0] / 'nxhost').is_file():
-            raise ReleaseError(f'{name} has no nxhost')
-        top = tops[0]
-        built = (top / 'commit').read_text().strip() if (top / 'commit').is_file() else ''
-        if built != c:
-            raise ReleaseError(f'{name} was built from {built or "an unknown commit"}, the checkout is at {c}')
-        (top / 'release').write_text(f'{rel["repo"]} {rel["tag"]}\n')
-        for exe in ('nxhost', 'nximport_cli'):
-            if (top / exe).is_file():
-                os.chmod(top / exe, 0o755)
-        shutil.rmtree(have, ignore_errors=True)
-        os.replace(top, have)
-        os.utime(have)   # builds() orders hosts by this: the archive's own time is the CI build's
+        return place(dirs, _top(tmp), f'{rel["repo"]} {rel["tag"]}', with_src, log)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         part.unlink(missing_ok=True)
-    hostmod.use(dirs, c)
-    hostmod.prune(dirs, keep=2)
-    log(f'host {c} ({label(rel)}) installed')
-    return have
+
+
+def install_from(dirs, folder, log=print):
+    """install.sh of an unpacked package: installs it from where it was unpacked (copied, so that folder stays usable)"""
+    top = Path(folder).resolve()
+    rid = (top / 'release').read_text().split() if (top / 'release').is_file() else []
+    if len(rid) != 2:
+        rid = [DEFAULT_REPO, 'local']
+    return place(dirs, top, ' '.join(rid), True, log, copy=True)
 
 
 def _build_if_needed(dirs, log, jobs=None):
@@ -247,9 +325,11 @@ def _build_if_needed(dirs, log, jobs=None):
 
 
 def update(settings, dirs, to=None, log=print, jobs=None, build=True):
-    """What Update Peanuts does before the Steam sync: the checkout to the channel's newest (or to the tag `to`, for going back), and its host.
-    build=False (install.sh) leaves a host that cannot be downloaded to Setup's build"""
+    """What Update Peanuts does before the Steam sync: the channel's newest release (or the release `to`, for going back). A release package is
+    replaced as a whole; a git checkout is moved to the release's tag and gets its host. On main (a git checkout only), the checkout follows main and
+    its host is built here. build=False (install.sh) leaves a host that cannot be downloaded to Setup's build. Returns True when the package changed"""
     ch = channel(settings)
+    pkg = packaged()
 
     def here():
         if build:
@@ -257,6 +337,8 @@ def update(settings, dirs, to=None, log=print, jobs=None, build=True):
         else:
             log('the host is built later: Setup, Get Peanuts')
     if to is None and ch == 'main':
+        if pkg:
+            raise ReleaseError('the main channel needs a git clone of the source (linux/launcher/README.md): this is a release package')
         to_main(log)
         return here()
     rels = releases(settings)
@@ -266,15 +348,31 @@ def update(settings, dirs, to=None, log=print, jobs=None, build=True):
     if rel is None:
         if to:
             raise ReleaseError(f'no release {to} (peanuts update --list shows them)')
+        if pkg:
+            log('no release found: nothing to update')
+            return False
         log('no Linux release yet: following main')
         to_main(log)
         return here()
+    cur = installed(dirs)
+    if cur and (cur[0].lower(), cur[1]) == (rel['repo'].lower(), rel['tag']):
+        log(f'Peanuts {label(rel)} is already installed')
+        return False
+    if pkg:
+        install_release(dirs, rel, log, with_src=True)
+        return True
     checkout(rel, log)
+    if (dirs.host / hostmod.commit() / 'nxhost').is_file():
+        hostmod.use(dirs, hostmod.commit())
+        (dirs.host / hostmod.commit() / 'release').write_text(f'{rel["repo"]} {rel["tag"]}\n')
+        log(f'host {hostmod.commit()} is already here')
+        return False
     try:
-        install_host(dirs, rel, log)
+        install_release(dirs, rel, log, with_src=False)
     except ReleaseError as e:
         log(f'{e}: building the host here instead' if build else str(e))
         here()
+    return False
 
 
 def ensure_host(settings, dirs, log=print, jobs=None):

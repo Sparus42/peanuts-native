@@ -16,9 +16,19 @@ You need: your games (.nsp, .xci or .nup), the `prod.keys` dumped from your own 
 folder of `.nca` files or a `.zip`. ArmadaOS has Python, PySide6, SDL3 and podman already.
 
 ```
+curl -fsSL https://github.com/Sparus42/peanuts-native/releases/latest/download/install-peanuts.sh | bash   # the newest release package
+peanuts steam restart        # Steam shows the entry after it restarts; then open Peanuts Native (or run peanuts ui)
+```
+
+The installer downloads the release package (the host prebuilt, and the source tree without the Android app, docs and git history;
+[linux/release](../release/README.md)), checks its sha256 and runs its `install.sh`, which copies it into the data folder's `app/<commit>` (`app/current`
+is the one `~/.local/bin/peanuts` runs) and runs this folder's `install.sh`: `~/.local/bin/peanuts`, a desktop entry, and the "Peanuts Native" Steam entry.
+
+For development, or to follow `main`, use a git clone instead (it builds the host on the `main` channel):
+
+```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
-~/.local/share/peanuts/src/linux/launcher/install.sh     # ~/.local/bin/peanuts, a desktop entry, and the "Peanuts Native" Steam entry
-peanuts steam restart                                    # Steam shows the entry after it restarts; then open Peanuts Native (or run peanuts ui)
+PEANUTS_CHANNEL=main ~/.local/share/peanuts/src/linux/launcher/install.sh
 ```
 
 The manager opens **Setup** on its first start (and whenever a step a game needs is missing; it is also the first button of the library). Each row is a
@@ -46,11 +56,12 @@ peanuts steam sync && peanuts steam restart
 
 Updating: **Update Peanuts** (or `peanuts update`) follows the channel in the settings (`channel`), then syncs Steam:
 
-- `release` (the default): the checkout moves to the newest release's tag and that release's host is downloaded (sha256 checked) into
-  `host/<commit>`, so nothing is built on the device. Releases are looked for in origin and in upstream Peanuts Native (`release_repos`;
+- `release` (the default): the newest release is downloaded (sha256 checked). A release package install gets the whole new package (`app/<commit>`, the
+  host in `host/<commit>`; the one before stays, for going back; the manager uses it from its next start). A git clone moves to the release's tag and
+  takes only its host. Nothing is built on the device. Releases are looked for in origin and in upstream Peanuts Native (`release_repos`;
   [linux/release](../release/README.md#upstream)); one without the Linux archive doesn't count. No release at all yet falls back to `main`.
 - `prerelease`: the same, with prereleases.
-- `main`: the checkout follows the main branch and the host is built here when the commit changed (as before releases).
+- `main` (a git clone only): the checkout follows the main branch and the host is built here when the commit changed.
 
 `peanuts update --channel main` (or `release`) switches. Going back to an earlier release: `peanuts update --to linux-v0.1.0` (or `--to igawa6/peanuts-native@v0.2.0`), which moves the checkout and
 the host together (they must match: shader chain and profiles); `peanuts update --list` lists the releases. The manager's top line shows the version
@@ -60,7 +71,7 @@ still builds packs in the podman container either way.
 ## Uninstall
 
 ```
-~/.local/share/peanuts/src/linux/launcher/uninstall.sh   # asks whether to keep saves and packs, then to go ahead; --yes skips the questions
+~/.local/share/peanuts/app/current/linux/launcher/uninstall.sh   # (a git clone: its own linux/launcher/uninstall.sh) asks whether to keep saves and packs, then to go ahead; --yes skips the questions
 peanuts steam restart                                    # (or restart Steam) to see the entries gone
 ```
 

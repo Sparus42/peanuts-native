@@ -17,7 +17,7 @@ are played from Game Mode, with the Eden Duo companion on the bottom screen.
 - **Your own** game dumps with their updates: `.nsp` (tested) or `.nup`. `.xci`, `.nsz` and `.xcz` files are listed too but have not been tried.
   A game needs the update version in the [Supported games](../README.md#supported-games) table.
 
-ArmadaOS has no compiler: Peanuts comes prebuilt from this fork's releases, and game packs are built inside a `fedora:44` podman container. Python, PySide6, SDL3, git and podman come with ArmadaOS, so
+ArmadaOS has no compiler: Peanuts comes prebuilt from this fork's releases, and game packs are built inside a `fedora:44` podman container. Python, PySide6, SDL3 and podman come with ArmadaOS, so
 there is nothing else to install. This project contains no keys, firmware or games and never downloads any.
 
 ## 1. Install
@@ -25,17 +25,17 @@ there is nothing else to install. This project contains no keys, firmware or gam
 You need a terminal on the Thor once (Desktop Mode, or SSH from another computer). Run:
 
 ```
-git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
-~/.local/share/peanuts/src/linux/launcher/install.sh
+curl -fsSL https://github.com/Sparus42/peanuts-native/releases/latest/download/install-peanuts.sh | bash
 peanuts steam restart
 ```
 
-- `install.sh` moves the clone to the newest release and downloads its prebuilt Peanuts, then adds the `peanuts` command (`~/.local/bin/peanuts`), a
-  **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
+- The installer downloads the newest release (about 90 MB), checks it, and installs it into `~/.local/share/peanuts`. It adds the `peanuts` command
+  (`~/.local/bin/peanuts`), a **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
   If Steam has no signed-in user yet, it says so; sign in, then run `peanuts steam sync`.
 - Steam only reads new entries when it starts: `peanuts steam restart` restarts it (in Game Mode the session restarts, about 20 seconds).
 
-Keep the clone where it is: the manager updates itself from that folder.
+To install by hand instead: download `peanuts-linux-aarch64.tar.gz` from the [latest release](https://github.com/Sparus42/peanuts-native/releases/latest),
+then run `tar xzf peanuts-linux-aarch64.tar.gz && ./peanuts-linux/install.sh`. The unpacked folder can be deleted afterwards.
 
 ## 2. Setup (in Game Mode)
 
@@ -79,7 +79,7 @@ updates Steam. If a game then says **Shaders need rebuilding**, open it and pres
 
 If a new version is worse, go back to the one before: `peanuts update --list` shows the versions, `peanuts update --to linux-v0.1.0` goes back to one.
 
-Don't edit files in `~/.local/share/peanuts/src`: the update replaces local commits and refuses to run over changed files.
+An update keeps the version before it, so you can go back (below). Don't edit files in `~/.local/share/peanuts/app`: an update replaces them.
 
 ## What works
 
@@ -121,7 +121,7 @@ Please don't report Linux problems to the upstream Peanuts Native project: this 
 ## Uninstalling
 
 ```
-~/.local/share/peanuts/src/linux/launcher/uninstall.sh
+~/.local/share/peanuts/app/current/linux/launcher/uninstall.sh
 ```
 
 It asks before doing anything: whether to keep your saves (yes by default) and your prepared games (no by default), then to confirm. `--yes` skips the questions. It removes the Peanuts Steam entries and their artwork (your other shortcuts stay), the `peanuts`
