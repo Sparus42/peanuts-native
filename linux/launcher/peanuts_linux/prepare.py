@@ -53,17 +53,14 @@ def _inputs(game, settings):
     return [f.path for f in game.files]
 
 
-def build_pack(game, settings, dirs, log=print, jobs=None):
-    """Builds the game's pack on this device with the PC builder (peanuts/scripts/peanuts_build.py) in the build container: NSP files are imported
-    into a .nup under the data folder's games/<name>/ first. The game folders are mounted read only. The new pack replaces packs/<title ID> only
-    once it is whole. Returns the Pack"""
-    import subprocess
+def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None):
+    """One run of the PC builder (peanuts/scripts/peanuts_build.py) in the build container, its pack into out (a folder of the data folder's
+    work/<title ID>-work). NSP files are imported into a .nup under the data folder's games/<name>/ first; the game folders are mounted read only.
+    env: more settings for the builder, with paths of the container (/data/...). Returns the Pack"""
     from pathlib import Path
     from . import host as hostmod
     from .paths import REPO
     tid = game.title_id
-    if not dirs.prod_keys.is_file():
-        raise PrepareError('no prod.keys: add your keys in Setup (or `peanuts setup --keys <prod.keys>`)')
     inputs = _inputs(game, settings)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')
@@ -71,7 +68,6 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     mounts, mapped = [], []
     roots = {}
     work = dirs.work / f'{tid}-work'
-    out = work / 'android-pack'
     work.mkdir(parents=True, exist_ok=True)
     for p in inputs:
         p = Path(p).resolve()
@@ -93,15 +89,36 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     (dirs.games / name).mkdir(parents=True, exist_ok=True)
     q = shlex.quote
     args = ' '.join(q(a) for a in mapped)
+    cout = '/data/' + str(Path(out).relative_to(dirs.root))
     script = ('set -e; git config --global --add safe.directory /src; '
               f'PEANUTS_PYTHON=/opt/peanuts-env/bin/python /src/peanuts/scripts/peanuts-build.sh {args} '
-              f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)} -- --out {q(f'/data/work/{tid}-work/android-pack')}"
-              + (f' -j {jobs} -J {jobs}' if jobs else ''))
-    hostmod._run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-e', f'J={jobs or 8}', '-v', f'{REPO}:/src', '-v', f'{dirs.root}:/data', *mounts,
-                  img, 'bash', '-c', script], log)
+              f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)} -- --out {q(cout)}"
+              + (f' -j {jobs} -J {jobs}' if jobs else '') + ''.join(' ' + q(a) for a in pack_args))
+    envs = []
+    for k, v in (env or {}).items():
+        envs += ['-e', f'{k}={v}']
+    hostmod._run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-e', f'J={jobs or 8}', *envs, '-v', f'{REPO}:/src', '-v', f'{dirs.root}:/data',
+                  *mounts, img, 'bash', '-c', script], log)
     p = packmod.find(out)
     if p is None:
         raise PrepareError(f'the build made no pack in {out}')
+    return p
+
+
+def build_pack(game, settings, dirs, log=print, jobs=None):
+    """Builds the game's pack on this device in the build container (_container_build). A game that compiles some shaders at run time with its own GLSLC
+    (Fire Emblem: Three Houses) gets them first: a pack without shaders, booted hidden in the host until it has compiled them (capture_glslc), as the
+    Android app and the Mac script do. The new pack replaces packs/<title ID> only once it is whole. Returns the Pack"""
+    tid = game.title_id
+    if not dirs.prod_keys.is_file():
+        raise PrepareError('no prod.keys: add your keys in Setup (or `peanuts setup --keys <prod.keys>`)')
+    work = dirs.work / f'{tid}-work'
+    out = work / 'android-pack'
+    env = {}
+    if glslc_wanted(tid):
+        cap = capture_glslc(game, settings, dirs, log, jobs)
+        env['DM_GLSLC_CAPTURE'] = '/data/' + str(cap.relative_to(dirs.root))
+    _container_build(game, settings, dirs, log, jobs, out, env=env)
     dest = dirs.pack(tid)
     old = dest.with_name(dest.name + '.replaced')
     shutil.rmtree(old, ignore_errors=True)
@@ -113,14 +130,131 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     return packmod.Pack(dest)
 
 
-def pc_buildable(tid):
-    """Whether the PC builder can make this game's pack: not when its shaders need a boot step on the device (GLSLC capture, Unreal archives), BUILDER.md"""
+# ---- shaders a game compiles at run time (GLSLC) ----
+
+CAPTURE_SECS = 150   # the longest capture run (the Android app's): Three Houses compiles its 9 shaders within seconds of its first frame
+
+
+def glslc_wanted(tid):
+    """The capture files the profile's shader map names (/glslc_capture/<name>#GLSLC@...), an empty set for a game without them"""
     from .paths import REPO
     f = REPO / 'dm/games' / tid.upper() / 'shader_map.tsv'
     if not f.is_file():
+        return set()
+    return set(re.findall(r'/glslc_capture/([0-9a-f]{16}\.glslc)#', f.read_text(encoding='utf-8', errors='replace')))
+
+
+def glslc_done(d):
+    """The capture files written whole: a GLSLC output (magic 0x19866891) holds its own length at +0x44"""
+    import struct
+    from pathlib import Path
+    got = set()
+    for f in Path(d).glob('*.glslc') if Path(d).is_dir() else []:
+        try:
+            b = f.read_bytes()
+        except OSError:
+            continue
+        if len(b) >= 0x48 and struct.unpack_from('<I', b, 0)[0] == 0x19866891 and struct.unpack_from('<I', b, 0x44)[0] == len(b):
+            got.add(f.name)
+    return got
+
+
+def capture_glslc(game, settings, dirs, log=print, jobs=None):
+    """work/<title ID>-work/glslc_capture with every file the profile names: kept from an earlier capture, else made by booting a pack without shaders in
+    the current host, hidden and silent, with DM_GLSLC_CAPTURE (dm/host/hle_glslc.c) and its own save and temporary folders, until the files are there.
+    Returns the folder"""
+    import subprocess
+    import time
+    from . import host as hostmod, library, run as runmod
+    tid = game.title_id
+    want = glslc_wanted(tid)
+    work = dirs.work / f'{tid}-work'
+    cap = work / 'glslc_capture'
+    if glslc_done(cap) >= want:
+        log(f'reusing the {len(want)} captured run-time shaders in {cap}')
+        return cap
+    log(f'{game.name} compiles {len(want)} shaders at run time: making a pack without shaders, then booting it to capture them')
+    pre = work / 'capture-pack'
+    _container_build(game, settings, dirs, log, jobs, pre, pack_args=['--no-shaders'])
+    hd = hostmod.current(dirs)
+    if hd is None:
+        log('building the host first (the capture runs the game in it)')
+        hd = hostmod.build(dirs, log=log, jobs=jobs)
+    g = library.scan(settings, dirs, None).get(tid) or game   # the .nup an NSP import has just made
+    g.pack = packmod.Pack(pre)
+    argv, env, problems = runmod.environment(g, settings, dirs, None, hd, log=log, prepare=False)
+    argv[-1] = str(pre)
+    part, rd = work / 'glslc_capture.partial', work / 'capture-run'
+    shutil.rmtree(part, ignore_errors=True)
+    shutil.rmtree(rd, ignore_errors=True)
+    for sub in ('save', 'temp'):
+        (rd / sub).mkdir(parents=True)
+    packmod.make_links(dirs.aoc / tid, g.pack.aoc_links(g.game_file(settings.game(tid).get('game')), problems))
+    env.update({'DM_SAVE': str(rd / 'save'), 'DM_TEMP': str(rd / 'temp'), 'DM_CTL': str(rd / 'ctl.txt'), 'DM_GLSLC_CAPTURE': str(part),
+                'DM_HEADLESS': '1', 'DM_AUDIO': '0', 'PN_COMPANION_DISPLAY': 'off'})
+    full = dict(os.environ)
+    full.update(env)
+    logf = work / 'glslc_capture.log'
+    log(f'booting {game.name} hidden to capture its run-time shaders (host log: {logf})')
+    t0 = time.time()
+    with open(logf, 'w') as f:
+        p = subprocess.Popen(argv, env=full, cwd=rd / 'temp', stdout=f, stderr=subprocess.STDOUT, preexec_fn=runmod._default_signals)
+        try:
+            while p.poll() is None and time.time() - t0 < CAPTURE_SECS and not glslc_done(part) >= want:
+                time.sleep(0.25)
+        finally:
+            rc = p.poll()
+            if rc is None:
+                p.terminate()
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait()
+    got = glslc_done(part)
+    if not got >= want:
+        tail = ''.join(open(logf, errors='replace').readlines()[-15:])
+        raise PrepareError(f'captured {len(got & want)} of the {len(want)} shaders {game.name} compiles at run time'
+                           + (f' (the game stopped by itself, exit {rc})' if rc is not None else f' in {CAPTURE_SECS} s') + f'; the last lines of {logf}:\n{tail}')
+    if got - want:
+        log(f'[RED] captured files the profile\'s shader map does not name: {", ".join(sorted(got - want))}')
+    shutil.rmtree(cap, ignore_errors=True)
+    os.replace(part, cap)
+    shutil.rmtree(rd, ignore_errors=True)
+    shutil.rmtree(pre, ignore_errors=True)
+    log(f'captured {len(want)} run-time shaders in {time.time() - t0:.1f} s')
+    return cap
+
+
+# ---- what the builder does on Linux ----
+
+def _builder_table(name):
+    """A dict literal of peanuts/scripts/peanuts_build.py (PC_DECODE, PC_REFUSE), read without running the builder"""
+    import ast
+    from .paths import REPO
+    try:
+        tree = ast.parse((REPO / 'peanuts/scripts/peanuts_build.py').read_text(encoding='utf-8'))
+    except (OSError, SyntaxError):
+        return {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            try:
+                return ast.literal_eval(node.value)
+            except ValueError:
+                return {}
+    return {}
+
+
+def pc_buildable(tid):
+    """Whether this device can make the game's pack (BUILDER.md, "Games the builder refuses"): a game whose shaders are in Unreal archives only when the
+    builder decodes them itself on Linux (its PC_DECODE list), and not the games it refuses (PC_REFUSE). A game that compiles shaders at run time is
+    buildable: Prepare boots it to capture them (capture_glslc)"""
+    from .paths import REPO
+    f = REPO / 'dm/games' / tid.upper() / 'shader_map.tsv'
+    if not f.is_file() or tid.upper() in _builder_table('PC_REFUSE'):
         return False
     text = f.read_text(encoding='utf-8', errors='replace')
-    return '/glslc_capture/' not in text and '/ue_shaders/' not in text
+    return '/ue_shaders/' not in text or tid.upper() in _builder_table('PC_DECODE')
 
 
 def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=True, jobs=None):

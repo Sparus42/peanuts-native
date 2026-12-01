@@ -63,7 +63,7 @@ container images. Game folders and Lepton are never touched.
 |---|---|
 | `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
-| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when the game's shaders need a step on the device (GLSLC capture, Unreal archives: Fire Emblem: Three Houses) |
+| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when this device cannot build it (Unreal archives only the game's own decoder reads: Pikmin 4) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept) |
@@ -109,6 +109,14 @@ Prepare runs the PC builder (`peanuts/scripts/peanuts_build.py`, [BUILDER.md](..
 `work/<title ID>-work/android-pack` (the shader cache stays beside it for the next build) and copied to `packs/<title ID>`. The shader translator is the
 repository's bundled build (`dm/gfx/tools/dmsh_xlate_bin`), run on the container's .NET runtime.
 
+## Shaders a game compiles at run time
+
+A few games compile some shaders while they boot, with their own GLSLC (Fire Emblem: Three Houses, Hyrule Warriors: Definitive Edition, Portal, Portal 2,
+Catherine: Full Body, Crash Team Racing Nitro-Fueled), so no game file holds them. Prepare does what the Android app does: it builds a pack without shaders
+(`work/<title ID>-work/capture-pack`), boots it in the current host, hidden and silent, with its own save and temporary folders and `DM_GLSLC_CAPTURE`
+(`dm/host/hle_glslc.c`) until every output the profile's shader map names is in `work/<title ID>-work/glslc_capture` (at most 150 s; the host's log is
+`glslc_capture.log` beside it), then builds the pack with them. The capture is kept for the next build. It needs a built host (Prepare builds one first).
+
 ## Companions
 
 Prepare (or `peanuts companion`, or the game page's button) takes the newest release of the game's Eden Duo companion from
@@ -128,7 +136,8 @@ and no Wayland display; the host's SDL window and the manager use X11 there.
 
 ## Not yet
 
-- The GLSLC capture and Unreal shader steps on Linux: until then those games (Fire Emblem: Three Houses) need the pack the Android app made under Lepton.
+- The Unreal games whose archives only the game's own decoder reads (Pikmin 4, TRIANGLE STRATEGY and others the builder does not decode on Linux,
+  `PC_DECODE` in `peanuts_build.py`): until then they need the pack the Android app made under Lepton.
 - Android's game settings (resolution, frame rate cap) as rows instead of extra environment lines.
 - Saves from Eden.
 

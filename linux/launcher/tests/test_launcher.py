@@ -349,8 +349,25 @@ class TestPrepare(unittest.TestCase):
     def test_pc_buildable(self):
         from peanuts_linux import prepare
         self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
-        self.assertFalse(prepare.pc_buildable('010055D009F78000'))   # Fire Emblem: Three Houses: GLSLC capture on the device
+        self.assertTrue(prepare.pc_buildable('010055D009F78000'))    # Fire Emblem: Three Houses: its run-time shaders are captured here
+        self.assertTrue(prepare.pc_buildable('01003E601E324000'))    # DRAGON QUEST III HD-2D Remake: Unreal archives the builder reads on Linux
+        self.assertFalse(prepare.pc_buildable('0100B7C00933A000'))   # Pikmin 4: Unreal archives only the game's own decoder reads
+        self.assertFalse(prepare.pc_buildable('0100F4300BF2C000'))   # New Pokémon Snap: refused by the builder
         self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
+
+    def test_glslc(self):
+        import struct
+        from peanuts_linux import prepare
+        want = prepare.glslc_wanted('010055D009F78000')
+        self.assertEqual(len(want), 9)
+        self.assertEqual(prepare.glslc_wanted('0100000000010000'), set())
+        with tempfile.TemporaryDirectory() as d:
+            whole = bytearray(0x50)
+            struct.pack_into('<I', whole, 0, 0x19866891)
+            struct.pack_into('<I', whole, 0x44, 0x50)
+            (Path(d) / 'a.glslc').write_bytes(whole)
+            (Path(d) / 'b.glslc').write_bytes(whole[:0x48])   # cut short
+            self.assertEqual(prepare.glslc_done(d), {'a.glslc'})
 
     def test_module_target(self):
         from peanuts_linux import companion
