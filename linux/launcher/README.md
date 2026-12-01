@@ -46,20 +46,33 @@ peanuts steam sync && peanuts steam restart
 Updating: **Update Peanuts** (or `peanuts update`) moves the checkout to its upstream branch, builds the host when the commit changed and syncs Steam; the
 checkout is the manager's own, so commits made in it are replaced, while changed files stop the update.
 
+## Uninstall
+
+```
+~/.local/share/peanuts/src/linux/launcher/uninstall.sh   # asks whether to keep saves and packs, then to go ahead; --yes skips the questions
+peanuts steam restart                                    # (or restart Steam) to see the entries gone
+```
+
+It removes the Steam entries the manager made (each game's and Peanuts Native's, with their artwork; `shortcuts.vdf` is backed up and other shortcuts stay),
+`~/.local/bin/peanuts`, the desktop entry, the settings, the data folder (the checkout, hosts, packs, imported games, fonts, the copied keys, companions, logs)
+and the build container images. **Your saves stay** in `~/.local/share/peanuts/saves`, where a new install finds them; `--delete-saves` removes them too,
+`--keep-packs` keeps the packs and the `.nup` files imported from NSP files (so a reinstall needs no Prepare for those games), `--keep-images` keeps the
+container images. Game folders and Lepton are never touched.
+
 ## Commands
 
 | Command | Does |
 |---|---|
 | `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
-| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when the game's shaders need a step on the device (GLSLC capture, Unreal archives: Fire Emblem: Three Houses) |
+| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when this device cannot build it (New Pokémon Snap, which the builder refuses) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept) |
 | `peanuts update [-j N]` | what `Update Peanuts` does: the checkout to its upstream branch, a host of the new commit, `steam sync` |
 | `peanuts run <title ID>` | starts a game (what a Steam entry runs); one log per start in the data folder's `logs/`, the last 5 kept |
 | `peanuts env <title ID>` | prints the environment and command a start would use |
-| `peanuts steam [sync \| list \| restart] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager |
+| `peanuts steam [sync \| list \| restart \| remove] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager; `remove` takes every Peanuts entry out (uninstall.sh) |
 | `peanuts ui` | the manager |
 
 ## What a start gives the host
@@ -98,6 +111,14 @@ Prepare runs the PC builder (`peanuts/scripts/peanuts_build.py`, [BUILDER.md](..
 `work/<title ID>-work/android-pack` (the shader cache stays beside it for the next build) and copied to `packs/<title ID>`. The shader translator is the
 repository's bundled build (`dm/gfx/tools/dmsh_xlate_bin`), run on the container's .NET runtime.
 
+## Shaders a game compiles at run time
+
+A few games compile some shaders while they boot, with their own GLSLC (Fire Emblem: Three Houses, Hyrule Warriors: Definitive Edition, Portal, Portal 2,
+Catherine: Full Body, Crash Team Racing Nitro-Fueled), so no game file holds them. Prepare does what the Android app does: it builds a pack without shaders
+(`work/<title ID>-work/capture-pack`), boots it in the current host, hidden and silent, with its own save and temporary folders and `DM_GLSLC_CAPTURE`
+(`dm/host/hle_glslc.c`) until every output the profile's shader map names is in `work/<title ID>-work/glslc_capture` (at most 150 s; the host's log is
+`glslc_capture.log` beside it), then builds the pack with them. The capture is kept for the next build. It needs a built host (Prepare builds one first).
+
 ## Companions
 
 Prepare (or `peanuts companion`, or the game page's button) takes the newest release of the game's Eden Duo companion from
@@ -115,9 +136,17 @@ its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app
 shortcuts when it starts, so a change shows after **Restart Steam** (in Game Mode that restarts the session, about 20 s). Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 
+## Unreal games
+
+The builder decodes the Unreal archives of the games in its `PC_DECODE` list by itself. For every other Unreal game (Pikmin 4, TRIANGLE STRATEGY, the
+DRAGON QUEST remakes, ...) Prepare gives it the open-source Oodle worker it uses for those (`dm/third_party/ooz`, built once in the container into
+`peanuts/.build/ooz/unoodle`) as `DM_OODLE_OOZ`, so it decodes them the same way instead of with the game's own decoder as the Android app does.
+`pack_android.py` takes the result only when every shader key is the profile's, so a game the worker cannot decode stops with that message instead of
+getting a wrong pack. These games are not tested on a device yet.
+
 ## Not yet
 
-- The GLSLC capture and Unreal shader steps on Linux: until then those games (Fire Emblem: Three Houses) need the pack the Android app made under Lepton.
+- New Pokémon Snap (refused by the builder, `PC_REFUSE`): it needs the pack the Android app made under Lepton.
 - Android's game settings (resolution, frame rate cap) as rows instead of extra environment lines.
 - Saves from Eden.
 

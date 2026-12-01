@@ -299,6 +299,16 @@ class TestSteam(unittest.TestCase):
             self.assertEqual(run.nickname({'nickname': 'Kev', 'steam_user': ''}), 'Kev')
         self.assertEqual(steam.persona_name(None), '')
 
+    def test_remove_all(self):
+        self.other_entry()
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], art_maker=lambda a, w: ((self.cfg / 'grid').mkdir(exist_ok=True),
+                   (self.cfg / f'grid/{a}p.png').write_bytes(b'x'), {})[2])
+        other = steam.appid_for('"/usr/bin/foo"', 'Foo') & 0xFFFFFFFF
+        (self.cfg / f'grid/{other}p.png').write_bytes(b'other')
+        self.assertEqual(sorted(steam.remove_all(self.cfg)), ['removed Mario', 'removed Peanuts Native'])
+        self.assertEqual([t for _, _, t in steam.entries(self.cfg)], [None])
+        self.assertEqual([p.name for p in (self.cfg / 'grid').iterdir()], [f'{other}p.png'])
+
     def test_unknown_games_stay(self):
         """A sync from a library that lacks a game (a memory card out, a new data folder) keeps its entry; a game turned off goes"""
         steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')], manager=False)
@@ -339,8 +349,28 @@ class TestPrepare(unittest.TestCase):
     def test_pc_buildable(self):
         from peanuts_linux import prepare
         self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
-        self.assertFalse(prepare.pc_buildable('010055D009F78000'))   # Fire Emblem: Three Houses: GLSLC capture on the device
+        self.assertTrue(prepare.pc_buildable('010055D009F78000'))    # Fire Emblem: Three Houses: its run-time shaders are captured here
+        self.assertTrue(prepare.pc_buildable('01003E601E324000'))    # DRAGON QUEST III HD-2D Remake: Unreal archives the builder reads on Linux
+        self.assertTrue(prepare.pc_buildable('0100B7C00933A000'))    # Pikmin 4: Unreal archives, decoded here with the Oodle worker
+        self.assertTrue(prepare.ue_own_decoder('0100B7C00933A000'))
+        self.assertFalse(prepare.ue_own_decoder('01003E601E324000'))  # DQ III: the builder decodes it by itself
+        self.assertFalse(prepare.ue_own_decoder('010055D009F78000'))  # not an Unreal game
+        self.assertFalse(prepare.pc_buildable('0100F4300BF2C000'))   # New Pokémon Snap: refused by the builder
         self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
+
+    def test_glslc(self):
+        import struct
+        from peanuts_linux import prepare
+        want = prepare.glslc_wanted('010055D009F78000')
+        self.assertEqual(len(want), 9)
+        self.assertEqual(prepare.glslc_wanted('0100000000010000'), set())
+        with tempfile.TemporaryDirectory() as d:
+            whole = bytearray(0x50)
+            struct.pack_into('<I', whole, 0, 0x19866891)
+            struct.pack_into('<I', whole, 0x44, 0x50)
+            (Path(d) / 'a.glslc').write_bytes(whole)
+            (Path(d) / 'b.glslc').write_bytes(whole[:0x48])   # cut short
+            self.assertEqual(prepare.glslc_done(d), {'a.glslc'})
 
     def test_module_target(self):
         from peanuts_linux import companion

@@ -377,7 +377,7 @@ def pc_decode(app, name=None):
     return env
 
 
-def check_device_steps(app, name=None, have=()):
+def check_device_steps(app, name=None, have=(), no_shaders=False):
     """Refuse, before any import, a game whose shaders need a step that runs the game or the phone's decoder (GLSLC capture, Unreal Oodle archives), which
     a computer cannot do here: the profile's shader_map.tsv has /glslc_capture/ or /ue_shaders/ rows. Not refused when the folder of those files is
     given (DM_GLSLC_CAPTURE / DM_UE_SHADERS), nor for the Unreal step when this computer does it itself (have: pc_decode's settings with DM_UE_DECODE).
@@ -387,6 +387,7 @@ def check_device_steps(app, name=None, have=()):
             'Use Build in the Peanuts app on the device: it decodes them with the game\'s own code.')
     for marker, step, var, folder, pat, why in STEP_MARKERS:
         if not profile_has(app, marker): continue
+        if no_shaders and var == 'DM_GLSLC_CAPTURE': continue   # PEANUTS: a pack without its shader library needs no capture (the Linux manager boots it to capture them)
         if folder_given(var, pat): continue
         if var == 'DM_UE_SHADERS' and 'DM_UE_DECODE' in have: continue
         die(f'{name or app} ({app}) needs a step this computer cannot run: {step} ({why}). Use Build in the Peanuts app on the device: '
@@ -578,7 +579,7 @@ def main():
         titles = probe(importer, keys, files)
         plan = choose(titles, args)
         pc = pc_decode(plan.app, plan.name)
-        check_device_steps(plan.app, plan.name, pc)
+        check_device_steps(plan.app, plan.name, pc, '--no-shaders' in extra)
         check_profile(plan.app, plan.version, args.any_version)
         app = plan.app
         nup = nup_path(args, plan, files[0])
@@ -593,7 +594,7 @@ def main():
         m = TITLE_IN_NAME.search(nup.name)
         app = m.group(1).upper() if m else None
         pc = pc_decode(app) if app else {}
-        if app: check_device_steps(app, None, pc)
+        if app: check_device_steps(app, None, pc, '--no-shaders' in extra)
         pack_extra = list(extra)
         if args.update is not None: say('[RED] --update is ignored for a .nup: it holds the updates it was made with')
     else:
@@ -602,7 +603,7 @@ def main():
         m = TITLE_IN_NAME.search(dump.name)
         app = m.group(1).upper() if m else None
         pc = pc_decode(app) if app else {}
-        if app: check_device_steps(app, None, pc)
+        if app: check_device_steps(app, None, pc, '--no-shaders' in extra)
         pack_extra = list(extra)
         if args.update is not None and '--version' not in pack_extra:
             pack_extra += ['--version', str(parse_version(args.update))]

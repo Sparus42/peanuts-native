@@ -309,6 +309,21 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
     return changes
 
 
+def remove_all(config, dry_run=False):
+    """Removes every Peanuts entry (each game's and the manager's) and the artwork the manager made for them (uninstall.sh); other shortcuts stay.
+    Returns what changed"""
+    config = Path(config)
+    gone = [appid for appid, _, tid in entries(config) if tid]
+    changes = sync(config, '/nonexistent/peanuts', [], manager=False, dry_run=dry_run, remove=None)
+    if not dry_run:
+        grid = config / 'grid'
+        for appid in gone:
+            for f in grid.glob(f'{appid}*') if grid.is_dir() else []:
+                if f.name[len(str(appid)):].split('.')[0] in ('', 'p', '_hero', '_icon'):
+                    f.unlink()
+    return changes
+
+
 def entries(config):
     """[(appid unsigned, name, title ID or 'ui' or None)] of config/shortcuts.vdf"""
     top = load(Path(config) / 'shortcuts.vdf')
