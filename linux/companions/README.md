@@ -57,9 +57,9 @@ and that one is the game's window. Building it needs `wayland-devel` and `waylan
 
 In Game Mode ArmadaOS gives the bottom panel to a second gamescope (`armada-bottom-gamescope.service`), which leases it from Steam's gamescope and serves its
 own Wayland display (`gamescope-secondary`). It makes windows fullscreen, rotates them and passes the bottom touchscreen through, to Wayland clients as well as
-X11 ones (ArmadaLive's `run.sh` says Wayland clients get no touch there; the page gets it). While the bottom screen is locked from Armada's controls
-(`GAMESCOPE_COMPANION_LOCKED` on the main gamescope's root window), gamescope itself sleeps the panel and drops its touch, so the page needs nothing of its own
-for it. On the AYN Thor that panel is 1240x1080, the size of a companion's canvas. ArmadaLive, the stock app there, hands the screen over to another client.
+X11 ones. While the bottom screen is locked from Armada's controls (`GAMESCOPE_COMPANION_LOCKED` on the main gamescope's root window), gamescope itself sleeps
+the panel and drops its touch, so the page needs nothing of its own for it. On the AYN Thor that panel is 1240x1080, the size of a companion's canvas. The
+newest window there takes the panel, so the page shows over another app already on it (such as the third-party ArmadaLive).
 
 **As PNG.** With `PN_COMPANION_DUMP=<folder>` (which wins over the window), the host writes `<folder>/page.png` on every new frame, plus `page-<n>.png` every
 `PN_COMPANION_DUMP_EVERY` seconds (default 5) when it changed, up to 500. With neither, the page counts as hidden, as on a phone with one screen.

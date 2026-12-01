@@ -63,7 +63,7 @@ The game's page also has **In Steam: on/off**, **Install or update the companion
 
 ## Companions on the bottom screen
 
-In Game Mode the companion opens on the bottom screen on its own when a game starts, with touch. If ArmadaLive is on that screen, it hands the screen over.
+In Game Mode the companion opens on the bottom screen on its own when a game starts, with touch. If another app (such as ArmadaLive) is on that screen, the companion opens over it.
 Companions come from the [Eden Duo companions](https://github.com/igawa6/eden-duo-companions) catalog; a game without one there just has no companion.
 
 ## Saves
