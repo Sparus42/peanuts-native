@@ -3,8 +3,10 @@
 // a controller's own gyroscope (pad_motion.h) and rumble. The front end (front_linux.c) calls front_linux_input_start on the main thread once SDL is up, and hands every event it
 // pumps to front_linux_on_sdl_event.
 //
-// SDL3 names gamepad buttons by position (SOUTH, EAST, WEST, NORTH), which is what Android's BUTTON_A / B / X / Y mean, so a pad goes in by position (labelled 0) and the
-// Switch's A is the right face button whatever the pad prints on it, as pad_apple.h does. Sticks are -32768..32767 with y down, as Android's -1..1; triggers 0..32767.
+// Face buttons go by the letters printed on them: a pad whose letters SDL knows (Xbox-style, as the Thor's controls through Steam Input, or Nintendo-style) presses the Switch
+// button of the same letter, so the Thor's bottom button, A, is the Switch's A (labelled 1: Android's BUTTON_A / B / X / Y as letters). By position the Thor's buttons came out
+// flipped (Kevin, 2026-12-01). A pad without letters (PlayStation symbols) goes by position, as a Switch places them (labelled 0: SOUTH is B). Steam Input stays the place to
+// remap; DM_PAD_BY_POSITION=1 maps every pad by position instead. Sticks are -32768..32767 with y down, as Android's -1..1; triggers 0..32767.
 // SDL's gamepad sensors: accelerometer in m/s² (specific force, +9.81 up at rest), gyroscope in rad/s, x to the pad's right, y up out of its face, z toward the player. Android's
 // controller frame (pad_motion.h) is x right, y toward the pad's top edge, z out of the face: (x, -z, y) of SDL's, a rotation, the same for both sensors.
 // On ArmadaOS the AYN Thor's built-in controls come through InputPlumber as a virtual Steam gamepad (28de:11ff), which SDL hides unless asked: SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD
@@ -35,7 +37,7 @@
 #define MAXPADS 16
 #define KEYBOARD_DEVICE 0x7ffffff0   // the keyboard's device number (SDL's joystick IDs count up from 1)
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   // g_pads: the event thread changes it, the rumble thread reads it
-static struct { SDL_JoystickID id; SDL_Gamepad *g; float acc[3]; int have_acc, rumble; } g_pads[MAXPADS];
+static struct { SDL_JoystickID id; SDL_Gamepad *g; float acc[3]; int have_acc, rumble, letters; } g_pads[MAXPADS];
 static int g_started, g_keyboard = -1;
 static _Atomic int g_builtin = -1;   // the SDL id of the handheld's own controls (the first Steam virtual pad), whose player the Deck-format IMU drives
 
@@ -60,6 +62,21 @@ static int android_key(SDL_GamepadButton b) {
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return AK_DPAD_RIGHT;
     default: return -1;   // paddles, the touchpad click, Misc (Share / Capture): not a Switch button
     }
+}
+// A face button by the letter printed on it (SDL's label), for a pad that goes by letters; -1 for any other button
+static int letter_key(SDL_Gamepad *g, SDL_GamepadButton b) {
+    if (b != SDL_GAMEPAD_BUTTON_SOUTH && b != SDL_GAMEPAD_BUTTON_EAST && b != SDL_GAMEPAD_BUTTON_WEST && b != SDL_GAMEPAD_BUTTON_NORTH) return -1;
+    switch (SDL_GetGamepadButtonLabel(g, b)) {
+    case SDL_GAMEPAD_BUTTON_LABEL_A: return AK_BUTTON_A;
+    case SDL_GAMEPAD_BUTTON_LABEL_B: return AK_BUTTON_B;
+    case SDL_GAMEPAD_BUTTON_LABEL_X: return AK_BUTTON_X;
+    case SDL_GAMEPAD_BUTTON_LABEL_Y: return AK_BUTTON_Y;
+    default: return -1;
+    }
+}
+static int has_letters(SDL_Gamepad *g) {
+    const char *e = getenv("DM_PAD_BY_POSITION"); if (e && atoi(e)) return 0;
+    return letter_key(g, SDL_GAMEPAD_BUTTON_SOUTH) >= 0 && letter_key(g, SDL_GAMEPAD_BUTTON_EAST) >= 0 && letter_key(g, SDL_GAMEPAD_BUTTON_WEST) >= 0 && letter_key(g, SDL_GAMEPAD_BUTTON_NORTH) >= 0;
 }
 static int android_axis(SDL_GamepadAxis a, int16_t v, float *out) {
     float f = v < 0 ? v / 32768.f : v / 32767.f;
@@ -116,14 +133,15 @@ static void pad_added(SDL_JoystickID id) {
     if (motion) motion = SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_ACCEL, true) && SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, true);
     pthread_mutex_lock(&g_mu);
     int k = -1; for (int i = 0; i < MAXPADS && k < 0; i++) if (!g_pads[i].g) k = i;
-    if (k >= 0) { g_pads[k].id = id; g_pads[k].g = g; g_pads[k].have_acc = 0; g_pads[k].rumble = rumble_cap; }
+    int letters = has_letters(g);
+    if (k >= 0) { g_pads[k].id = id; g_pads[k].g = g; g_pads[k].have_acc = 0; g_pads[k].rumble = rumble_cap; g_pads[k].letters = letters; }
     pthread_mutex_unlock(&g_mu);
     if (k < 0) { LOG("[RED] input: more than %d gamepads: %s left out", MAXPADS, name); SDL_CloseGamepad(g); return; }
-    int p = nxhost_input_device_added((int)id, name, 0);
+    int p = nxhost_input_device_added((int)id, name, letters);
     int expected = -1;
     if (SDL_GetGamepadVendor(g) == 0x28de && SDL_GetGamepadProduct(g) == 0x11ff) atomic_compare_exchange_strong(&g_builtin, &expected, (int)id);
-    LOG("input: SDL gamepad %u: %s (%04x:%04x, %s)%s%s, player %d", (unsigned)id, name, SDL_GetGamepadVendor(g), SDL_GetGamepadProduct(g),
-        SDL_GetGamepadPath(g) ? SDL_GetGamepadPath(g) : "no path", rumble_cap ? ", rumble" : "", motion ? ", gyroscope and accelerometer" : "", p + 1);
+    LOG("input: SDL gamepad %u: %s (%04x:%04x, %s), face buttons by %s%s%s, player %d", (unsigned)id, name, SDL_GetGamepadVendor(g), SDL_GetGamepadProduct(g),
+        SDL_GetGamepadPath(g) ? SDL_GetGamepadPath(g) : "no path", letters ? "their letters" : "position", rumble_cap ? ", rumble" : "", motion ? ", gyroscope and accelerometer" : "", p + 1);
 }
 static void pad_removed(SDL_JoystickID id) {
     pthread_mutex_lock(&g_mu);
@@ -207,7 +225,9 @@ void front_linux_on_sdl_event(const SDL_Event *e) {
     case SDL_EVENT_GAMEPAD_ADDED: pad_added(e->gdevice.which); break;
     case SDL_EVENT_GAMEPAD_REMOVED: pad_removed(e->gdevice.which); break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-        int k = android_key((SDL_GamepadButton)e->gbutton.button);
+        int i = pad_index(e->gbutton.which);   // g_pads changes on this thread only
+        int k = i >= 0 && g_pads[i].letters ? letter_key(g_pads[i].g, (SDL_GamepadButton)e->gbutton.button) : -1;
+        if (k < 0) k = android_key((SDL_GamepadButton)e->gbutton.button);
         if (k >= 0) nxhost_input_key((int)e->gbutton.which, k, e->gbutton.down);
         break; }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {

@@ -1176,6 +1176,15 @@ void ModRuntime::PublishUi(const StateSnapshot& snapshot) {
         return;
     }
     const bool partial = continuity && groups_dirty && !area_cutover && !hard_changed;
+    { // PNRT: diagnostics, PN_COMPANION_TRACE=1 (the Linux host): why a tick redraws the whole page
+        static const bool trace = [] { const char* e = std::getenv("PN_COMPANION_TRACE"); return e && *e && std::strcmp(e, "0") != 0; }();
+        if (trace && !partial) {
+            LOG_WARNING(Core, "DSMod trace: tick {} whole redraw (images_landed {}, full_owed {}, rebaselined {}, hard {}, "
+                        "soft {}, groups_dirty {}, cutover {}, same_size {}, dispatch {})",
+                        tick_count, images_landed, full_owed, rebaselined, hard_changed, soft_changed,
+                        groups_dirty, area_cutover, canvas_same_size, will_dispatch);
+        }
+    }
     render_extras.clip = partial ? anim_dirty : std::array<s32, 4>{};
     if (!partial || dl != nullptr) {
         render_extras.clips.clear(); // one pass: the whole canvas, or the GPU path's one box
@@ -2069,6 +2078,15 @@ void ModRuntime::RunRedrawJob(RedrawJob& job) {
     if (partial && !worker_unpublished.Empty()) {
         partial = worker_unpublished.Apply(job.extras, static_cast<s32>(worker_canvas.Width()),
                                            static_cast<s32>(worker_canvas.Height()));
+    }
+    { // PNRT: diagnostics, PN_COMPANION_TRACE=1 (the Linux host): what each worker publish is
+        static const bool trace = [] { const char* e = std::getenv("PN_COMPANION_TRACE"); return e && *e && std::strcmp(e, "0") != 0; }();
+        if (trace) {
+            LOG_WARNING(Core, "DSMod trace: worker job {} publishes {} (job partial {}, clip {},{} {}x{}, {} clips, {} groups)",
+                        job.generation, partial ? "partial" : "whole", job.partial, job.extras.clip[0],
+                        job.extras.clip[1], job.extras.clip[2], job.extras.clip[3], job.extras.clips.size(),
+                        job.extras.groups.size());
+        }
     }
     if (partial) {
         PublishPartial(aux, worker_canvas, job.extras);

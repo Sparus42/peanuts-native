@@ -872,6 +872,22 @@ static void rt_start(void) {
 
 // The runtime's publishes arrive here (its redraw thread), whole or as the changed rectangle; the rows are swizzled to the bytes Android's ARGB_8888 bitmaps hold (R, G, B, A)
 // into the page buffer, so the page's poll copies as is and a moving marker costs its rectangle, not the whole page
+#if !defined(__ANDROID__)
+// PN_COMPANION_TRACE=1 (diagnostics, the Linux host): every publish of one flat colour over the whole page is logged with its thread and caller chain
+#include <execinfo.h>
+static void rt_trace_publish(uint32_t w, uint32_t h, const uint32_t *px, int x0, int y0, int rw, int rh) {
+    static int on = -1; static unsigned n, flat;
+    if (on < 0) { const char *e = getenv("PN_COMPANION_TRACE"); on = e && *e && strcmp(e, "0"); }
+    if (!on) return;
+    n++;
+    int whole = x0 == 0 && y0 == 0 && rw == (int)w && rh == (int)h, uniform = 1;
+    for (int y = y0; y < y0 + rh && uniform; y++) for (int x = x0; x < x0 + rw; x++) if (px[(size_t)y * w + x] != px[(size_t)y0 * w + x0]) { uniform = 0; break; }
+    char tn[32] = ""; pthread_getname_np(pthread_self(), tn, sizeof tn);
+    if (!uniform) { if (n % 60 == 0) fprintf(stderr, "peanuts: trace: publish %u (%s) %dx%d at %d,%d%s\n", n, tn, rw, rh, x0, y0, whole ? " whole" : ""); return; }
+    fprintf(stderr, "peanuts: trace: publish %u (%s) is one colour %08x over %dx%d at %d,%d%s (flat %u)\n", n, tn, px[(size_t)y0 * w + x0], rw, rh, x0, y0, whole ? " whole" : "", ++flat);
+    if (whole && flat <= 20) { void *bt[24]; int k = backtrace(bt, 24); backtrace_symbols_fd(bt, k, 2); }
+}
+#endif
 static inline uint32_t swz(uint32_t p) { return (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16); }
 static void rt_ui_rect(uint32_t w, uint32_t h, const uint32_t *px, int x0, int y0, int rw, int rh) {
     pthread_mutex_lock(&g_frame_mu);
@@ -881,6 +897,9 @@ static void rt_ui_rect(uint32_t w, uint32_t h, const uint32_t *px, int x0, int y
         if (x0 + rw > (int)w) rw = (int)w - x0; if (y0 + rh > (int)h) rh = (int)h - y0;
         for (int y = y0; y < y0 + rh; y++) for (int x = x0; x < x0 + rw; x++) g_frame[(size_t)y * w + x] = swz(px[(size_t)y * w + x]);
         g_frame_new = 1;
+#if !defined(__ANDROID__)
+        rt_trace_publish(w, h, px, x0, y0, rw, rh);
+#endif
     }
     pthread_mutex_unlock(&g_frame_mu);
 }
