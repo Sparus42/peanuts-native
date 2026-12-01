@@ -2,7 +2,7 @@
 
 `nxhost` for ARM Linux with glibc, aimed at ArmadaOS on the AYN Thor (Fedora based, glibc 2.43, Turnip on the Adreno 740), so a pack runs without going through an Android container. It runs the same packs as the Android host: modules rewritten with `dm/tools/patch_nso.py --target android`.
 
-**Status: graphics bring-up.** The NVN → Vulkan replay (`dm/gfx/vk_android`) draws into an SDL3 window; sound and gamepads go through SDL3, AAC and H.264 through FFmpeg.
+**Status: early testing.** The NVN → Vulkan replay (`dm/gfx/vk_android`) draws into an SDL3 window; sound and gamepads go through SDL3, AAC and H.264 through FFmpeg, and the Eden Duo companion runs on the bottom screen. The games tried so far are in [INSTALL-ARMADA.md](INSTALL-ARMADA.md#what-works).
 
 To install and play, see [INSTALL-ARMADA.md](INSTALL-ARMADA.md). Games are prepared, kept in Steam and started by the manager in [launcher/README.md](launcher/README.md).
 
@@ -25,13 +25,6 @@ As the Android host's `nxhost_main`: `nxhost <pack dir> [mod...] [-- game argume
 Give it the firmware's shared fonts with `DM_SHARED_FONT=<folder>/standard.ttf`. The host picks up `cjk_*.ttf` and `nintendo_ext.ttf` from the same folder. The Android app's importer writes them to its `files/firmware/fonts/`; under Lepton on the Thor, that is the prefix's `internal/dev.nxnative.android.peanuts/files/firmware/fonts/`. Without that variable, the host falls back to the distribution's Noto Sans, DejaVu Sans or Liberation Sans (Latin only). A game that finds no font at all can wait at startup for ever: Super Mario 3D World did.
 
 The packs the Android app built under Lepton run as they are: `nxhost <Lepton prefix>/external/Android/data/dev.nxnative.android.peanuts/files/packs/<title ID>`, with `DM_ROMFS` set from the pack's `pack.tsv` `romfs` row (for example `DM_ROMFS="<game>.nup:update/262144/romfs"`). Add-on content goes in `DM_AOC_DIR`, as links named `<n>.nup`.
-
-## On the Thor so far
-
-Headless runs from the packs built under Lepton (ArmadaOS, glibc 2.43, built in a `fedora:44` container, run on the host OS):
-
-- **Fire Emblem: Three Houses:** 60 s of the game loop at 60 fps (16.8 ms median frame), all 6 add-ons mounted, saves written and committed, the VP9 intro movie decoding on libvpx.
-- **Super Mario 3D World + Bowser's Fury:** with the firmware fonts, 60 s at 60 fps (16.67 ms median, none dropped), and the save mounted. Without a font, it waited at startup.
 
 ## Graphics
 

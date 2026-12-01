@@ -1,7 +1,7 @@
 // The Linux host's stand-ins (linux/host/CMakeLists.txt) for what the Android host gets from the NVN → Vulkan replay (dm/gfx/vk_android: the mtl_* entry points that hle_nvn.c
-// calls, nvn_mtl.h / nvn_obj.h) and from AMediaCodec (AAC, H.264). Headless for now: a GPU that finishes every submission at once and draws nothing, presents paced to the
-// present period and dropped, no hardware decoders (movies then skip their video and AAC tracks, as on a phone that refuses a stream). Each logs "[RED] linux: <name>" once where
-// something is lost. Porting the Vulkan replay to Linux (Turnip on ArmadaOS: VK_EXT_map_memory_placed is there) replaces most of this file; linux/README.md has the plan.
+// calls, nvn_mtl.h / nvn_obj.h) and from AMediaCodec (AAC, H.264), used only when those parts are built out: -DNX_VULKAN=OFF gives a null GPU that finishes every submission at
+// once and draws nothing, with presents paced to the present period and dropped; -DNXHOST_FFMPEG=OFF gives no decoders (movies then skip their video and AAC tracks, as on a
+// phone that refuses a stream). Each logs "[RED] linux: <name>" once where something is lost.
 #include "../../dm/gfx/nvn/nvn_mtl.h"
 #include "../../dm/gfx/nvn/nvn_obj.h"
 #include "../../dm/host/dm.h"
@@ -10,7 +10,7 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#define RED(name) do { static _Atomic int once_; if (!atomic_exchange(&once_, 1)) LOG("[RED] linux: %s: headless host, no GPU / decoder (linux/README.md)", name); } while (0)
+#define RED(name) do { static _Atomic int once_; if (!atomic_exchange(&once_, 1)) LOG("[RED] linux: %s: built without the GPU or decoder (linux/README.md)", name); } while (0)
 
 #if !NX_VULKAN   // the null GPU: with the Vulkan replay (dm/gfx/vk_android, the default) these are its own
 // ---- Submissions and fences: every submission is complete when it is committed ----
