@@ -79,9 +79,6 @@ void front_run(void (*guest)(void)) {
     // SIGALRM (DM_WATCH's dump) goes to another thread: crash.c's stack scan of this one, woken inside the event wait, faulted
     { sigset_t al; sigemptyset(&al); sigaddset(&al, SIGALRM); pthread_sigmask(SIG_BLOCK, &al, NULL); }
 #if NXHOST_SDL
-    { void linux_sleep_watch_start(void); linux_sleep_watch_start(); }   // dm/host/linux/sleep_logind.c: the game pauses before a system suspend
-#endif
-#if NXHOST_SDL
     while (!atomic_load(&g_guest_done)) {
         SDL_Event e;
         if (!SDL_WaitEventTimeout(&e, 100)) continue;
