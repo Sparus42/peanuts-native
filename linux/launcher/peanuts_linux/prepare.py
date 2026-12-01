@@ -1,4 +1,5 @@
 """Getting a game a pack: copying the one the Android app made under Lepton (read only there), or building one here."""
+import fcntl
 import os
 import re
 import shutil
@@ -116,6 +117,18 @@ def pc_buildable(tid):
 
 def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=True, jobs=None):
     """Gets the game a pack (built here, or copied from Lepton when it cannot be built here or source='lepton'), then its companion. Returns how"""
+    tid = game.title_id
+    # one prepare per game at a time (the command line and the manager can both start one)
+    dirs.work.mkdir(parents=True, exist_ok=True)
+    with open(dirs.work / f'{tid}.lock', 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise PrepareError(f'{game.name} is already being prepared') from None
+        return _prepare(game, settings, dirs, lepton, log, source, companion, jobs)
+
+
+def _prepare(game, settings, dirs, lepton, log, source, companion, jobs):
     tid = game.title_id
     if source == 'lepton' or (source == 'auto' and not pc_buildable(tid)):
         if source == 'auto':
