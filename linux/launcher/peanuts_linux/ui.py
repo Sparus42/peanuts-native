@@ -105,6 +105,7 @@ class Backend(QObject):
             d = g.to_json()
             d['steam'] = bool(self.settings.game(tid).get('steam', True))
             d['action'] = self._action(g)
+            d['unknown_update'] = (f'v{u[-1]}' if (u := prepare.unknown_updates(g)) and prepare.pc_buildable(tid) else '')
             d['icon'] = f'image://icon/{tid}?{int(time.time())}'
             out.append(d)
         self._games = out
@@ -174,6 +175,11 @@ class Backend(QObject):
 
     @Slot(str)
     def prepare(self, tid):
+        self.prepareWith(tid, False)
+
+    @Slot(str, bool)
+    def prepareWith(self, tid, try_updates):
+        """try_updates: build with the updates the profile has no build for (the game page asks when there are some)"""
         g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
         if g is None:
             return
@@ -181,7 +187,7 @@ class Backend(QObject):
             return
 
         def fn(log):
-            how = prepare.prepare(g, self.settings, self.dirs, self.lepton, log)
+            how = prepare.prepare(g, self.settings, self.dirs, self.lepton, log, try_updates=bool(try_updates))
             log(f'pack {how}')
             return self._after_sync(self._sync(log))
         self._start(f'{g.name}: preparing', fn)

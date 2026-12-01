@@ -357,6 +357,9 @@ class TestPrepare(unittest.TestCase):
             g.files = [nupinfo.from_name(Path(d) / n) for n in names]
             got = [p.name for p in prepare._inputs(g, {}, log=lambda m: None)]
             self.assertEqual(got, names[:2])
+            self.assertEqual(prepare.unknown_updates(g), [196608])
+            got = [p.name for p in prepare._inputs(g, {}, log=lambda m: None, try_updates=True)]   # the player chose to try it
+            self.assertEqual(got, names)
 
     def test_pc_buildable(self):
         from peanuts_linux import prepare
