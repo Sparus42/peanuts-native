@@ -5,6 +5,9 @@
 // rotates it to the panel and passes the bottom touchscreen through as wl_touch. The game's own window stays the front end's (SDL3 on the top screen's display):
 // SDL keeps one video connection per process, so this one is plain libwayland-client with xdg-shell and wl_shm.
 //
+// ArmadaOS's bottom screen is found as its own clients find it (armada-run-bottom): it is up once $XDG_RUNTIME_DIR/armada-bottom-env is readable (written by
+// bottom-gamescope-ready just after it links gamescope-secondary, removed when the service stops), and that file's WAYLAND_DISPLAY names the display.
+//
 // It does what dev.peanuts.CompanionPresentation does on Android: polls nxhost_peanuts_frame at 30 Hz (which also keeps the page "shown" for the runtime), draws
 // each new frame, and sends every finger to nxhost_peanuts_touch. The buffer is the frame's size (the package's canvas, 1240 x 1080 unless it says otherwise) and
 // the compositor scales it to the panel; the panel's own size (the toplevel's configure, else the frame's) goes to nxhost_peanuts_panel, and touches are scaled
@@ -51,7 +54,26 @@ typedef struct {
     finger_t fingers[MAX_FINGERS];
 } page_t;
 
-static char g_display[256];
+static char g_display[256];   // as started: a display, or empty for ArmadaOS's bottom screen (bottom_display)
+static char g_name[256];      // the display the window is on, or is trying
+
+// ArmadaOS's bottom screen: 1 and its display in `out` once armada-bottom-env is readable. The file is shell (armada-run-bottom sources it; values are
+// printf %q), and a later assignment wins, so the last WAYLAND_DISPLAY counts; a value with shell quoting in it is not a socket name and is skipped
+static int bottom_display(char *out, size_t n) {
+    const char *rt = getenv("XDG_RUNTIME_DIR"); char path[600], line[512];
+    if (!rt || !*rt) return 0;
+    snprintf(path, sizeof path, "%s/armada-bottom-env", rt);
+    FILE *f = fopen(path, "re");
+    if (!f) return 0;
+    out[0] = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (strncmp(line, "WAYLAND_DISPLAY=", 16)) continue;
+        char *v = line + 16; v[strcspn(v, "\n")] = 0;
+        if (*v && !v[strcspn(v, "'\"\\$` ")]) snprintf(out, n, "%s", v);
+    }
+    fclose(f);
+    return out[0] != 0;
+}
 
 static void logf_(const char *fmt, const char *a) { fprintf(stderr, "peanuts: companion window: "); fprintf(stderr, fmt, a); fputc('\n', stderr); }
 
@@ -180,11 +202,11 @@ static void page_close(page_t *p) {
 
 static int page_open(page_t *p) {
     memset(p, 0, sizeof *p);
-    if (!(p->dpy = wl_display_connect(g_display))) return 0;
+    if (!(p->dpy = wl_display_connect(g_name))) return 0;
     p->reg = wl_display_get_registry(p->dpy);
     wl_registry_add_listener(p->reg, &reg_listener, p);
     wl_display_roundtrip(p->dpy);
-    if (!p->comp || !p->shm || !p->wm) { logf_("%s has no wl_compositor, wl_shm or xdg_wm_base", g_display); return 0; }
+    if (!p->comp || !p->shm || !p->wm) { logf_("%s has no wl_compositor, wl_shm or xdg_wm_base", g_name); return 0; }
     wl_display_roundtrip(p->dpy);   // the seat's capabilities
     p->surf = wl_compositor_create_surface(p->comp);
     p->xsurf = xdg_wm_base_get_xdg_surface(p->wm, p->surf);
@@ -196,7 +218,7 @@ static int page_open(page_t *p) {
     xdg_toplevel_set_fullscreen(p->top, NULL);
     wl_surface_commit(p->surf);
     while (!p->configured) if (wl_display_dispatch(p->dpy) < 0) return 0;
-    fprintf(stderr, "peanuts: companion window: on %s (%s), %dx%d from the compositor\n", g_display, p->touch ? "touch" : "no touch", p->cfg_w, p->cfg_h);
+    fprintf(stderr, "peanuts: companion window: on %s (%s), %dx%d from the compositor\n", g_name, p->touch ? "touch" : "no touch", p->cfg_w, p->cfg_h);
     return 1;
 }
 
@@ -230,11 +252,19 @@ static int page_frame(page_t *p) {
 static void *page_thread(void *arg) {
     (void)arg;
     pthread_setname_np(pthread_self(), "peanuts-window");
-    int said_missing = 0;
+    int said_missing = 0, said_waiting = 0;
     for (;;) {
         page_t p;
+        if (!g_display[0]) {   // ArmadaOS's bottom screen: wait for it to be up, and take its display afresh each time (the service may restart)
+            if (!bottom_display(g_name, sizeof g_name)) {
+                if (!said_waiting++) logf_("%s", "waiting for ArmadaOS's bottom screen ($XDG_RUNTIME_DIR/armada-bottom-env)");
+                nxhost_peanuts_present(0);
+                sleep(1); continue;
+            }
+            said_waiting = 0;
+        }
         if (!page_open(&p)) {
-            if (!said_missing++) logf_("cannot open a window on Wayland display %s: trying again every second", g_display);
+            if (!said_missing++) logf_("cannot open a window on Wayland display %s: trying again every second", g_name);
             page_close(&p); nxhost_peanuts_present(0);
             sleep(1); continue;
         }
@@ -252,22 +282,24 @@ static void *page_thread(void *arg) {
             if (wl_display_dispatch_pending(p.dpy) < 0) goto gone;
             if (!page_frame(&p)) goto gone;
         }
-        logf_("the compositor closed the window on %s: hidden until it reconnects", g_display);
+        logf_("the compositor closed the window on %s: hidden until it reconnects", g_name);
     gone:
         nxhost_peanuts_present(0);
-        if (!p.closed) logf_("lost Wayland display %s: connecting again", g_display);
+        if (!p.closed) logf_("lost Wayland display %s: connecting again", g_name);
         page_close(&p);
         sleep(1);
     }
     return NULL;
 }
 
-// Starts the window on Wayland display `display` (a name in $XDG_RUNTIME_DIR, or a path). 1 when its thread runs (it connects, and connects again, by itself)
+// Starts the window on Wayland display `display` (a name in $XDG_RUNTIME_DIR, or a path; empty: ArmadaOS's bottom screen, whenever it is up). 1 when its
+// thread runs (it connects, and connects again, by itself)
 int pn_page_wayland_start(const char *display) {
     snprintf(g_display, sizeof g_display, "%s", display);
+    snprintf(g_name, sizeof g_name, "%s", display);
     pthread_t th; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     int ok = !pthread_create(&th, &at, page_thread, NULL);
     pthread_attr_destroy(&at);
-    if (ok) logf_("the page goes to Wayland display %s", g_display);
+    if (ok) logf_("the page goes to %s", *display ? display : "ArmadaOS's bottom screen");
     return ok;
 }

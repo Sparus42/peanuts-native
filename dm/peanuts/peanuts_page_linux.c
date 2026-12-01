@@ -18,6 +18,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 // stb_image_write is compiled once, in the runtime (rt/shim/stb_impl.cpp)
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
@@ -72,19 +73,18 @@ static void *page_thread(void *arg) {
 __attribute__((weak)) int pn_page_wayland_start(const char *display);   // peanuts_page_wayland.c, in a build with libwayland-client
 
 // The Wayland display the page's window goes to: PN_COMPANION_DISPLAY ("off", "0", "no", "false": none; "on", "1", "yes", "true", "auto" or unset: found as
-// below; anything else: that display), else ArmadaOS's bottom screen when its gamescope runs ($XDG_RUNTIME_DIR/gamescope-secondary, made by
-// armada-bottom-gamescope.service in Game Mode). NULL: none
+// below; anything else: that display), else ArmadaOS's bottom screen (an empty name: the window waits for it, peanuts_page_wayland.c bottom_display) when this
+// is ArmadaOS with one (its armada-run-bottom, or the bottom screen's environment file already there). NULL: none
 static int word_in(const char *e, const char *const *words) { for (; *words; words++) if (!strcasecmp(e, *words)) return 1; return 0; }
 static const char *const off_words[] = {"off", "0", "no", "false", NULL};
-static const char *page_display(char *buf, size_t n) {
+static const char *page_display(void) {
     static const char *const on[] = {"on", "1", "yes", "true", "auto", NULL};
     const char *e = getenv("PN_COMPANION_DISPLAY");
     if (e && *e && word_in(e, off_words)) return NULL;
     if (e && *e && !word_in(e, on)) return e;
-    const char *rt = getenv("XDG_RUNTIME_DIR"); struct stat st;
-    if (!rt || !*rt) return NULL;
-    snprintf(buf, n, "%s/gamescope-secondary", rt);
-    return stat(buf, &st) == 0 ? "gamescope-secondary" : NULL;
+    const char *rt = getenv("XDG_RUNTIME_DIR"); char path[600];
+    snprintf(path, sizeof path, "%s/armada-bottom-env", rt ? rt : "");
+    return access("/usr/bin/armada-run-bottom", X_OK) == 0 || (rt && *rt && access(path, R_OK) == 0) ? "" : NULL;
 }
 
 // Called once by peanuts.c when the runtime was created (weak there: absent in the Android build). One page polls the frame: the PNG dump when it is asked
@@ -92,12 +92,12 @@ static const char *page_display(char *buf, size_t n) {
 void pn_page_linux_start(void) {
     const char *d = getenv("PN_COMPANION_DUMP");
     if (!d || !*d) {
-        char buf[600]; const char *disp = page_display(buf, sizeof buf);
+        const char *disp = page_display();
         if (disp && pn_page_wayland_start && pn_page_wayland_start(disp)) return;
         const char *e = getenv("PN_COMPANION_DISPLAY");
         if (e && *e && word_in(e, off_words)) { fprintf(stderr, "peanuts: companion page: off (PN_COMPANION_DISPLAY=%s)\n", e); return; }
         fprintf(stderr, "peanuts: companion page: %s; set PN_COMPANION_DISPLAY=<Wayland display> for a window, or PN_COMPANION_DUMP=<folder> to save its frames as PNG\n",
-                !pn_page_wayland_start ? "this build has no Wayland window" : disp ? "the window did not start" : "no second screen found (no gamescope-secondary)");
+                !pn_page_wayland_start ? "this build has no Wayland window" : disp ? "the window did not start" : "no second screen found (not ArmadaOS with a bottom screen)");
         return;
     }
     snprintf(g_dir, sizeof g_dir, "%s", d);
