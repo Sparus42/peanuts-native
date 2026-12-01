@@ -202,10 +202,10 @@ ApplicationWindow {
                   tone: st.lepton ? "good" : "dim",
                   help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." },
                 { id: "steam", title: "6. Steam entries",
-                  status: st.steam ? "Adds a Steam entry for each ready game and for this manager, then restart Steam to see them" : "No Steam user found",
+                  status: st.steam ? "Adds a Steam entry for each ready game and for this manager" : "No Steam user found",
                   tone: st.steam ? "dim" : "bad",
-                  help: "Play from Steam in Game Mode. Steam reads its entries when it starts." },
-                { id: "restart", title: "7. Restart Steam", status: "Steam shows new entries after it restarts (in Game Mode: about 20 seconds)", tone: "dim",
+                  help: "Play from Steam in Game Mode. The entries show at once while Steam runs with Decky (ArmadaOS has it); otherwise after Steam restarts." },
+                { id: "restart", title: "7. Restart Steam", status: "Only needed when Steam could not be updated while running (in Game Mode: about 20 seconds)", tone: "dim",
                   help: "" },
                 { id: "done", title: "Done", status: st.missing.length ? "Still needed: " + st.missing.join(", ") : "Ready: prepare your games in the library",
                   tone: st.missing.length ? "warn" : "good", help: "" }

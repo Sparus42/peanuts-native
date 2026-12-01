@@ -180,14 +180,15 @@ class Backend(QObject):
         games = library.scan(self.settings, self.dirs, self.lepton)
         want = [steam.Wanted(t, g.name, {'_icon': g.icon}) for t, g in sorted(games.items())
                 if g.state in (library.READY, library.NEEDS_SHADERS) and self.settings.game(t).get('steam', True)]
-        changes = steam.sync(cfg, str(exe_path()), want, art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
-                              manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
+        changes, self._restart = steam.sync_steam(cfg, str(exe_path()), want, log=log,
+                                                  art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
+                                                  manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
         for c in changes:
             log(f'Steam: {c}')
         return changes
 
     def _after_sync(self, changes):
-        return 'Steam entries changed: restart Steam to see them' if changes else 'Done; Steam is up to date'
+        return 'Steam entries changed: restart Steam to see them' if changes and self._restart else 'Done; Steam is up to date'
 
     @Slot(str)
     def prepare(self, tid):

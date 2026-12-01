@@ -27,13 +27,13 @@ You need a terminal on the Thor once (Desktop Mode, or SSH from another computer
 ```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
 ~/.local/share/peanuts/src/linux/launcher/install.sh
-peanuts steam restart
 ```
 
 - `install.sh` moves the clone to the newest release and downloads its prebuilt Peanuts, then adds the `peanuts` command (`~/.local/bin/peanuts`), a
   **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
   If Steam has no signed-in user yet, it says so; sign in, then run `peanuts steam sync`.
-- Steam only reads new entries when it starts: `peanuts steam restart` restarts it (in Game Mode the session restarts, about 20 seconds).
+- While Steam runs, the entries show at once (through Decky's link to Steam, which ArmadaOS has). If `install.sh` says Steam needs a restart instead,
+  run `peanuts steam restart` (in Game Mode the session restarts, about 20 seconds).
 
 Keep the clone where it is: the manager updates itself from that folder.
 

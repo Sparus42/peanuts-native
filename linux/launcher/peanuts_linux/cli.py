@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, release as relmod, run as runmod, setup as setupmod, steam
+from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
 from .paths import Dirs, REPO, Settings
 
 
@@ -239,20 +239,32 @@ def cmd_steam(args):
         subprocess.run(['steam', '-shutdown'])
         return 0
     if args.action == 'remove':
+        live = None if args.dry_run else steamlive.Steam.connect()
         try:
-            changes = steam.remove_all(cfg, dry_run=args.dry_run)
+            try:
+                changes = steam.remove_all(cfg, dry_run=args.dry_run, live=live)
+            except steamlive.LiveError as e:
+                print(f'Steam could not be updated while it runs ({e}); writing shortcuts.vdf instead')
+                live = None
+                changes = steam.remove_all(cfg, dry_run=args.dry_run)
         except steam.VdfError as e:
             print(f'peanuts: {e}', file=sys.stderr)
             return 1
+        finally:
+            if live:
+                live.close()
         for c in changes:
             print(c)
-        print('no Peanuts entries in Steam' if not changes else 'Steam shows the change after it restarts (peanuts steam restart)')
+        if not changes:
+            print('no Peanuts entries in Steam')
+        elif not live and not args.dry_run:
+            print('Steam shows the change after it restarts (peanuts steam restart)')
         return 0
     games, want = wanted(s, d, lp)
     maker = (lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon'))) if not args.dry_run else None
     try:
-        changes = steam.sync(cfg, str(exe_path()), want, manager=not args.no_manager, art_maker=maker, dry_run=args.dry_run,
-                             manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(s))
+        changes, restart = steam.sync_steam(cfg, str(exe_path()), want, manager=not args.no_manager, art_maker=maker, dry_run=args.dry_run,
+                                            manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(s))
     except steam.VdfError as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1
@@ -260,7 +272,7 @@ def cmd_steam(args):
         print(c)
     if not changes:
         print('Steam is up to date')
-    elif not args.dry_run:
+    elif restart:
         print('Steam shows the change after it restarts (peanuts steam restart)')
     return 0
 

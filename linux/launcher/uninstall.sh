@@ -95,4 +95,4 @@ if [ -z "$keep_images" ] && command -v podman >/dev/null; then
     fi
 fi
 
-echo "Peanuts Native is uninstalled. Restart Steam to see its entries gone."
+echo "Peanuts Native is uninstalled."   # steam remove said above whether Steam needs a restart to show its entries gone

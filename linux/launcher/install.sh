@@ -30,7 +30,7 @@ elif ! "$HOME/.local/bin/peanuts" update --no-steam --no-build; then
 fi
 if [ -z "${PEANUTS_NO_STEAM:-}" ]; then
     if "$HOME/.local/bin/peanuts" steam sync; then
-        echo "Restart Steam (peanuts steam restart) to see Peanuts Native in your library"
+        :   # it says when Steam needs a restart (peanuts steam restart) to show the entries
     else
         echo "Steam entries not added (is Steam installed and signed in?): run peanuts steam sync later"
     fi

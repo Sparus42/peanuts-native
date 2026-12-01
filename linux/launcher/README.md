@@ -18,7 +18,7 @@ folder of `.nca` files or a `.zip`. ArmadaOS has Python, PySide6, SDL3 and podma
 ```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
 ~/.local/share/peanuts/src/linux/launcher/install.sh     # ~/.local/bin/peanuts, a desktop entry, and the "Peanuts Native" Steam entry
-peanuts steam restart                                    # Steam shows the entry after it restarts; then open Peanuts Native (or run peanuts ui)
+peanuts steam restart                                    # only if install.sh says so (Steam not running, or without Decky); then open Peanuts Native (or run peanuts ui)
 ```
 
 The manager opens **Setup** on its first start (and whenever a step a game needs is missing; it is also the first button of the library). Each row is a
@@ -33,7 +33,7 @@ step, chosen with the D-pad and A; files and folders are chosen with a controlle
    no release yet, built in a fedora:44 podman container (the first build downloads Fedora's packages).
 5. **Lepton** (optional): found under Steam's compatdata when the Peanuts Android app is there; imports its keys, fonts and packs, and each game's save at
    its first start. Turn it off, or choose its prefix, there.
-6. **Steam entries**, then 7. **Restart Steam**: an entry per ready game, and one for the manager.
+6. **Steam entries**: an entry per ready game, and one for the manager. 7. **Restart Steam** is only needed when the sync says so (see [Steam](#steam)).
 
 The same from the command line:
 
@@ -41,7 +41,7 @@ The same from the command line:
 peanuts setup --add-game-dir /run/media/armada/SD/switch --keys ~/prod.keys --firmware ~/Firmware.zip   # without options: what is set and what is missing
 peanuts update --no-steam                                # the newest release's host (install.sh already did this)
 peanuts prepare <title ID>                               # each game (peanuts list shows them)
-peanuts steam sync && peanuts steam restart
+peanuts steam sync                                       # then peanuts steam restart, if it says so
 ```
 
 Updating: **Update Peanuts** (or `peanuts update`) follows the channel in the settings (`channel`), then syncs Steam:
@@ -61,7 +61,7 @@ still builds packs in the podman container either way.
 
 ```
 ~/.local/share/peanuts/src/linux/launcher/uninstall.sh   # asks whether to keep saves and packs, then to go ahead; --yes skips the questions
-peanuts steam restart                                    # (or restart Steam) to see the entries gone
+peanuts steam restart                                    # only if it says so: to see the entries gone
 ```
 
 It removes the Steam entries the manager made (each game's and Peanuts Native's, with their artwork; `shortcuts.vdf` is backed up and other shortcuts stay),
@@ -150,8 +150,12 @@ package with a native module gets that module built for linux-aarch64 from a che
 `shortcuts.vdf` is Steam's binary key-value file. A sync changes only the entries whose launch options are `run <title ID>` (and the manager's, `ui`), keeps every
 field it does not set and every other shortcut as it was, removes only the entries of games turned off in Steam on their page (a game the library does not
 have ready, say on a memory card that is out, keeps its entry), and copies the file to `shortcuts.vdf.peanuts-<time>` first (the last 5 are kept). A renamed game keeps
-its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. Steam reads
-shortcuts when it starts, so a change shows after **Restart Steam** (in Game Mode that restarts the session, about 20 s). Steam starts entries with `DISPLAY=:1`
+its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. 
+While Steam runs with its local debug port open (127.0.0.1:8080, which Decky Loader turns on; ArmadaOS ships Decky), a sync makes the same changes through
+Steam's own shortcut calls (`SteamClient.Apps`, as Decky plugins such as SteamGridDB do; [steamlive.py](peanuts_linux/steamlive.py)): they show at once, Steam
+writes `shortcuts.vdf` itself, and a new entry gets the app id Steam picks. Otherwise, or when a call fails (the calls are not documented and can change with a
+Steam update), the sync writes the file, which Steam reads only when it starts: then **Restart Steam** (in Game Mode that restarts the session, about 20 s).
+Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 
 ## Unreal games
