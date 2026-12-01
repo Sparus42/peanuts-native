@@ -74,7 +74,7 @@ game starts here; after that the two are separate, and a save Peanuts already ha
 ## Updating
 
 Press **Update Peanuts** in the manager (top row). It pulls the latest version, rebuilds what changed and updates Steam. If a game then says **Shaders need
-rebuilding**, open it and press **Prepare** again (Fire Emblem: Three Houses needs a new pack from the Android app for that). The same from a terminal: `peanuts update`.
+rebuilding**, open it and press **Prepare** again. The same from a terminal: `peanuts update`.
 
 Don't edit files in `~/.local/share/peanuts/src`: the update replaces local commits and refuses to run over changed files.
 
@@ -84,9 +84,9 @@ Don't edit files in `~/.local/share/peanuts/src`: the update replaces local comm
 |---|---|
 | Super Mario 3D World + Bowser's Fury | Plays at 60 fps. Prepare builds it on the Thor. No companion in the catalog. |
 | Super Mario Odyssey | Plays. Prepare builds it on the Thor and installs its companion. Rare crashes are being looked into. |
-| Fire Emblem: Three Houses | Plays at 60 fps, with its companion. Its shaders need a step Linux can't do yet, so it needs the pack made by the Peanuts Android app under Lepton (Setup step 5); its button is **Copy the pack from Lepton** instead of Prepare. |
+| Fire Emblem: Three Houses | Plays at 60 fps, with its companion. Prepare builds it on the Thor (it boots the game once to capture its shaders). |
 
-Other games in the Supported games table may work but have not been tried on Linux. A game marked **No profile** isn't supported at all.
+Prepare can build every other game in the Supported games table except New Pokémon Snap, but none of them has been tried on Linux yet; Unreal Engine games are the least tested. A game marked **No profile** isn't supported at all.
 
 ## Known issues
 
@@ -122,7 +122,7 @@ Please don't report Linux problems to the upstream Peanuts Native project: this 
 ~/.local/share/peanuts/src/linux/launcher/uninstall.sh
 ```
 
-It asks before doing anything (`--yes` skips the question). It removes the Peanuts Steam entries and their artwork (your other shortcuts stay), the `peanuts`
+It asks before doing anything: whether to keep your saves (yes by default) and your prepared games (no by default), then to confirm. `--yes` skips the questions. It removes the Peanuts Steam entries and their artwork (your other shortcuts stay), the `peanuts`
 command, the desktop entry, the settings, the build container images and everything in `~/.local/share/peanuts` **except your saves**. Saves stay in
 `~/.local/share/peanuts/saves`, and a later install picks them up again. Add `--delete-saves` to remove them too, `--keep-images` to keep the container
 images, or `--keep-packs` to keep the prepared games (`packs/` and the imported `games/`), so a reinstall needs no Prepare for them. Your game folders and Lepton are never touched. Restart Steam afterwards to see the entries gone.
