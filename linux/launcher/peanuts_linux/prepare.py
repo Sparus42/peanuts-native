@@ -45,25 +45,45 @@ def folder_name(name):
     return re.sub(r'-{2,}', '-', name).strip(' -.')
 
 
-def _inputs(game, settings, log=print):
-    """The files a build starts from: the newest .nup that holds the game, else every NSP / XCI of the title (base, updates, add-ons) but the updates
-    the profile has no build for (a newer update than it knows: the builder would refuse it), so the newest update it knows is used, or the base game"""
-    nups = [f for f in game.files if f.path.suffix.lower() == '.nup']
-    if nups:
-        return [max(nups, key=lambda f: ((f.newest_update or 0), f.path.stat().st_mtime)).path]
+def unknown_updates(game):
+    """The update versions among the game's files that its profile has no build for (game.tsv's `build v<N>` rows), sorted. Prepare leaves them out
+    unless the player chooses to try them (try_updates): the builder then packs the newest with --any-version, untested"""
     known = library.profile_versions(game.title_id)
-    files = []
+    if known is None:
+        return []
+    return sorted({p.version for f in game.files for p in f.packages if p.kind == 'update' and p.version not in known})
+
+
+def _inputs(game, settings, log=print, try_updates=False):
+    """The files a build starts from: the .nup with the newest update, else every NSP / XCI of the title (base, updates, add-ons), when that has a
+    newer update. Updates the profile has no build for are left out (the newest update it knows is used, or the base game) unless try_updates"""
+    known = library.profile_versions(game.title_id)
+
+    def ok(v):
+        return v is None or v == 0 or known is None or v in known or try_updates
+    have = ', '.join('base' if v == 0 else f'v{v}' for v in sorted(known or ()))
+    files, newest = [], None
     for f in game.files:
+        if f.path.suffix.lower() == '.nup':
+            continue
         ups = [p.version for p in f.packages if p.kind == 'update']
-        if known is not None and ups and not any(v in known for v in ups):
-            have = ', '.join('base' if v == 0 else f'v{v}' for v in sorted(known))
+        if ups and not ok(max(ups)):
             log(f'{f.path.name}: the profile has no build for update v{max(ups)} (it has {have}), so it is left out')
             continue
         files.append(f.path)
+        newest = max([newest or 0] + ups) if ups else newest
+    nups = [f for f in game.files if f.path.suffix.lower() == '.nup']
+    good = [f for f in nups if ok(f.newest_update)]
+    if nups and not good and not files:
+        good = nups   # only .nup files, each with an update the profile does not know: the builder packs one anyway
+    if good:
+        n = max(good, key=lambda f: ((f.newest_update or 0), f.path.stat().st_mtime))
+        if not files or (n.newest_update or 0) >= (newest or 0):
+            return [n.path]
     return files
 
 
-def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None):
+def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None, try_updates=False):
     """One run of the PC builder (peanuts/scripts/peanuts_build.py) in the build container, its pack into out (a folder of the data folder's
     work/<title ID>-work). NSP files are imported into a .nup under the data folder's games/<name>/ first; the game folders are mounted read only.
     env: more settings for the builder, with paths of the container (/data/...). Returns the Pack"""
@@ -71,7 +91,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     from . import host as hostmod
     from .paths import REPO
     tid = game.title_id
-    inputs = _inputs(game, settings, log)
+    inputs = _inputs(game, settings, log, try_updates)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')
     podman, img = hostmod.ensure_image(log)
@@ -108,7 +128,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
         u = '/src/peanuts/.build/ooz/unoodle'
         script += f'[ -x {u} ] || sh /src/dm/third_party/ooz/build.sh {u} g++; export DM_OODLE_OOZ={u}; '
     script += (f'PEANUTS_PYTHON=/opt/peanuts-env/bin/python /src/peanuts/scripts/peanuts-build.sh {args} '
-              f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)} -- --out {q(cout)}"
+              f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)}" + (' --any-version' if try_updates else '') + f" -- --out {q(cout)}"
               + (f' -j {jobs} -J {jobs}' if jobs else '') + ''.join(' ' + q(a) for a in pack_args))
     envs = []
     for k, v in (env or {}).items():
@@ -121,7 +141,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     return p
 
 
-def build_pack(game, settings, dirs, log=print, jobs=None):
+def build_pack(game, settings, dirs, log=print, jobs=None, try_updates=False):
     """Builds the game's pack on this device in the build container (_container_build). A game that compiles some shaders at run time with its own GLSLC
     (Fire Emblem: Three Houses) gets them first: a pack without shaders, booted hidden in the host until it has compiled them (capture_glslc), as the
     Android app and the Mac script do. The new pack replaces packs/<title ID> only once it is whole. Returns the Pack"""
@@ -132,9 +152,9 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     out = work / 'android-pack'
     env = {}
     if glslc_wanted(tid):
-        cap = capture_glslc(game, settings, dirs, log, jobs)
+        cap = capture_glslc(game, settings, dirs, log, jobs, try_updates)
         env['DM_GLSLC_CAPTURE'] = '/data/' + str(cap.relative_to(dirs.root))
-    _container_build(game, settings, dirs, log, jobs, out, env=env)
+    _container_build(game, settings, dirs, log, jobs, out, env=env, try_updates=try_updates)
     dest = dirs.pack(tid)
     old = dest.with_name(dest.name + '.replaced')
     shutil.rmtree(old, ignore_errors=True)
@@ -175,7 +195,7 @@ def glslc_done(d):
     return got
 
 
-def capture_glslc(game, settings, dirs, log=print, jobs=None):
+def capture_glslc(game, settings, dirs, log=print, jobs=None, try_updates=False):
     """work/<title ID>-work/glslc_capture with every file the profile names: kept from an earlier capture, else made by booting a pack without shaders in
     the current host, hidden and silent, with DM_GLSLC_CAPTURE (dm/host/hle_glslc.c) and its own save and temporary folders, until the files are there.
     Returns the folder"""
@@ -191,7 +211,7 @@ def capture_glslc(game, settings, dirs, log=print, jobs=None):
         return cap
     log(f'{game.name} compiles {len(want)} shaders at run time: making a pack without shaders, then booting it to capture them')
     pre = work / 'capture-pack'
-    _container_build(game, settings, dirs, log, jobs, pre, pack_args=['--no-shaders'])
+    _container_build(game, settings, dirs, log, jobs, pre, pack_args=['--no-shaders'], try_updates=try_updates)
     hd = hostmod.current(dirs)
     if hd is None:
         log('building the host first (the capture runs the game in it)')
@@ -283,8 +303,9 @@ def pc_buildable(tid):
     return _shader_map(tid) is not None
 
 
-def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=True, jobs=None):
-    """Gets the game a pack (built here, or copied from Lepton when it cannot be built here or source='lepton'), then its companion. Returns how"""
+def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=True, jobs=None, try_updates=False):
+    """Gets the game a pack (built here, or copied from Lepton when it cannot be built here or source='lepton'), then its companion. try_updates: build
+    with the updates the profile has no build for (unknown_updates) instead of leaving them out. Returns how"""
     tid = game.title_id
     # one prepare per game at a time (the command line and the manager can both start one)
     dirs.work.mkdir(parents=True, exist_ok=True)
@@ -293,10 +314,10 @@ def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=Tr
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise PrepareError(f'{game.name} is already being prepared') from None
-        return _prepare(game, settings, dirs, lepton, log, source, companion, jobs)
+        return _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_updates)
 
 
-def _prepare(game, settings, dirs, lepton, log, source, companion, jobs):
+def _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_updates=False):
     tid = game.title_id
     if source == 'lepton' or (source == 'auto' and not pc_buildable(tid)):
         if source == 'auto':
@@ -304,7 +325,9 @@ def _prepare(game, settings, dirs, lepton, log, source, companion, jobs):
         adopt(tid, dirs, lepton, log)
         how = 'copied from Lepton'
     else:
-        build_pack(game, settings, dirs, log, jobs)
+        if try_updates and unknown_updates(game):
+            log(f'[RED] building with update v{unknown_updates(game)[-1]}, which the profile has no build for: untested; Prepare again without it if the game fails')
+        build_pack(game, settings, dirs, log, jobs, try_updates)
         how = 'built'
     if companion:
         from . import companion as comp

@@ -383,6 +383,7 @@ ApplicationWindow {
                     fillMode: Image.PreserveAspectFit
                 }
                 ColumnLayout {
+                    id: info
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: theme.pad * 0.6
@@ -392,16 +393,25 @@ ApplicationWindow {
                     Label { text: live.state_text; color: stateColor(live.state); font.pixelSize: theme.font * 1.1; font.bold: true }
                     Label { text: live.note; visible: live.note !== ""; color: theme.dim; font.pixelSize: theme.font * 0.8
                             Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                    // an update the profile has no build for: the player chooses whether Prepare leaves it out or tries it
+                    property bool asksUpdate: live.action !== "" && !!live.unknown_update
+                    Label { visible: info.asksUpdate; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.8
+                            text: "Your update " + live.unknown_update + " is newer than this game's profile. Prepare can leave it out (the game runs as the "
+                                  + "newest update the profile knows), or try building with it: that often works, but is untested." }
                     Item { Layout.preferredHeight: theme.pad }
                     ColumnLayout {
                         id: buttons
                         spacing: theme.pad / 2
-                        PButton { id: bMain; visible: live.action !== ""; text: live.action; focus: visible
-                                  onActivated: { backend.prepare(live.title_id); if (backend.busy) stack.push(taskPage) }
-                                  KeyNavigation.down: bSteam }
+                        PButton { id: bMain; visible: live.action !== ""; text: live.action + (info.asksUpdate ? " (leave out " + live.unknown_update + ")" : "")
+                                  focus: visible
+                                  onActivated: { backend.prepareWith(live.title_id, false); if (backend.busy) stack.push(taskPage) }
+                                  KeyNavigation.down: bTry.visible ? bTry : bSteam }
+                        PButton { id: bTry; visible: info.asksUpdate; text: live.action + " with " + live.unknown_update + " (untested)"
+                                  onActivated: { backend.prepareWith(live.title_id, true); if (backend.busy) stack.push(taskPage) }
+                                  KeyNavigation.up: bMain; KeyNavigation.down: bSteam }
                         PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible
                                   onActivated: { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
-                                  KeyNavigation.up: bMain.visible ? bMain : null; KeyNavigation.down: bComp.visible ? bComp : bLog }
+                                  KeyNavigation.up: bTry.visible ? bTry : (bMain.visible ? bMain : null); KeyNavigation.down: bComp.visible ? bComp : bLog }
                         PButton { id: bComp; text: "Install or update the companion"; visible: live.state === "ready"
                                   onActivated: { backend.updateCompanion(live.title_id); stack.push(taskPage) }
                                   KeyNavigation.up: bSteam; KeyNavigation.down: bLog }
