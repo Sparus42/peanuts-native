@@ -50,6 +50,40 @@ def commit():
     return c + ('-dirty' if dirty else '')
 
 
+def _git(*args, log=None):
+    r = subprocess.run(['git', '-C', str(REPO), *args], capture_output=True, text=True)
+    if log:
+        for line in (r.stdout + r.stderr).splitlines():
+            log(line)
+    return r
+
+
+def update_checkout(log=print):
+    """Brings this checkout to its upstream branch. The checkout is the manager's own: when it has commits the upstream lacks (a local merge, say),
+    it is moved to the upstream anyway, as long as no tracked file has changes; the old commit stays in git's reflog. Returns (old, new) commit"""
+    old = _git('rev-parse', 'HEAD').stdout.strip()
+    if _git('fetch', '--quiet', log=log).returncode:
+        raise HostError('git fetch failed')
+    up = _git('rev-parse', '@{u}')
+    if up.returncode:
+        raise HostError('this checkout\'s branch has no upstream branch')
+    up = up.stdout.strip()
+    if _git('merge-base', '--is-ancestor', 'HEAD', up).returncode == 0:
+        if _git('merge', '--ff-only', '--quiet', up, log=log).returncode:
+            raise HostError('git merge --ff-only failed')
+    elif _git('merge-base', '--is-ancestor', up, 'HEAD').returncode == 0:
+        log('this checkout is ahead of its upstream branch: left as it is')
+    else:
+        if _git('status', '--porcelain', '--untracked-files=no').stdout.strip():
+            raise HostError('this checkout has local changes and its own commits; not moving it (see git status)')
+        log(f'this checkout had its own commits ({old[:12]}); moving it to the upstream branch')
+        if _git('reset', '--keep', up, log=log).returncode:
+            raise HostError('git reset --keep failed')
+    new = _git('rev-parse', 'HEAD').stdout.strip()
+    log(f'checkout: {old[:12]} -> {new[:12]}' if new != old else f'checkout: {new[:12]}, already up to date')
+    return old, new
+
+
 def current(dirs):
     """The folder of the host in use, or None"""
     link = dirs.host / 'current'
@@ -72,7 +106,9 @@ def use(dirs, name):
 
 
 def builds(dirs):
-    return sorted((p for p in dirs.host.iterdir() if (p / 'nxhost').is_file() and not p.is_symlink()), key=lambda p: p.stat().st_mtime) if dirs.host.is_dir() else []
+    # host/build is the container's build folder (it holds an nxhost too) and host/current a link: neither is a built host
+    return sorted((p for p in dirs.host.iterdir() if p.name not in ('build', 'current') and not p.is_symlink() and (p / 'nxhost').is_file()),
+                  key=lambda p: p.stat().st_mtime) if dirs.host.is_dir() else []
 
 
 def profile_files(host_dir, tid):

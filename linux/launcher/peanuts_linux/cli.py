@@ -147,6 +147,24 @@ def wanted(s, d, lp):
                    if g.state in (library.READY, library.NEEDS_SHADERS) and s.game(t).get('steam', True)]
 
 
+def cmd_update(args):
+    """What the manager's Update Peanuts does: the checkout to its upstream, a host of the new commit, the Steam entries"""
+    s, d, lp = context(args)
+    try:
+        hostmod.update_checkout()
+        c = hostmod.commit()
+        cur = hostmod.current(d)
+        if cur is not None and cur.name == c:
+            print(f'host {c} is already built')
+        else:
+            hostmod.build(d, jobs=args.jobs)
+    except (hostmod.HostError, OSError) as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
+    args.action, args.dry_run, args.no_manager = 'sync', False, False
+    return cmd_steam(args)
+
+
 def cmd_steam(args):
     s, d, lp = context(args)
     cfg = steam.user_config(s.get('steam_user', ''))
@@ -223,6 +241,9 @@ def main(argv=None):
     p = sub.add_parser('env', help='print the environment a game would start with')
     p.add_argument('title_id')
     p.set_defaults(fn=cmd_env)
+    p = sub.add_parser('update', help='update this checkout, build its host when it changed, sync Steam (the manager\'s Update Peanuts)')
+    p.add_argument('-j', '--jobs', type=int)
+    p.set_defaults(fn=cmd_update)
     p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart')
     p.add_argument('action', choices=('sync', 'list', 'restart'), nargs='?', default='sync')
     p.add_argument('--dry-run', action='store_true')

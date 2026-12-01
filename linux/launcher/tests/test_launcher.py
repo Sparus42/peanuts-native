@@ -276,5 +276,21 @@ class TestHost(unittest.TestCase):
             self.assertTrue((Path(t) / f'{TID}.pairs').stat().st_size == len(b))
 
 
+
+class TestHostPrune(unittest.TestCase):
+    def test_build_folder_is_not_a_host(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = paths.Dirs(Path(t))
+            for i, n in enumerate(['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'build']):
+                (d.host / n).mkdir(parents=True)
+                (d.host / n / 'nxhost').write_text('')
+                os.utime(d.host / n / 'nxhost', (i, i))
+                os.utime(d.host / n, (1000 + i, 1000 + i))
+            (d.host / 'current').symlink_to('bbbbbbbbbbbb')
+            self.assertEqual([p.name for p in host.builds(d)], ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
+            host.prune(d, keep=2)
+            self.assertTrue((d.host / 'aaaaaaaaaaaa').is_dir())
+            self.assertTrue((d.host / 'build').is_dir())
+
 if __name__ == '__main__':
     unittest.main()

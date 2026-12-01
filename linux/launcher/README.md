@@ -9,7 +9,7 @@ launcher does around a game, without Lepton: finds the games, gets each one a pa
 
 ## Install
 
-From a checkout the manager can keep up to date (`Update Peanuts` runs `git pull` in it):
+From a checkout the manager can keep up to date (`Update Peanuts`, or `peanuts update`, moves it to its upstream branch, builds the host when the commit changed and syncs Steam; the checkout is the manager's own, so commits made in it are replaced, while changed files stop the update):
 
 ```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
@@ -29,7 +29,8 @@ peanuts steam sync && peanuts steam restart              # a Steam entry per rea
 | `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when the game's shaders need a step on the device (GLSLC capture, Unreal archives: Fire Emblem: Three Houses) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own) |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
-| `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit |
+| `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept) |
+| `peanuts update [-j N]` | what `Update Peanuts` does: the checkout to its upstream branch, a host of the new commit, `steam sync` |
 | `peanuts run <title ID>` | starts a game (what a Steam entry runs); one log per start in the data folder's `logs/`, the last 5 kept |
 | `peanuts env <title ID>` | prints the environment and command a start would use |
 | `peanuts steam [sync \| list \| restart] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager |

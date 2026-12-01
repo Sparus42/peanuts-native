@@ -201,11 +201,7 @@ class Backend(QObject):
     @Slot()
     def updatePeanuts(self):
         def fn(log):
-            r = subprocess.run(['git', '-C', str(REPO), 'pull', '--ff-only'], capture_output=True, text=True)
-            for line in (r.stdout + r.stderr).splitlines():
-                log(line)
-            if r.returncode:
-                raise RuntimeError('git pull failed')
+            hostmod.update_checkout(log)
             c = hostmod.commit()
             if hostmod.current(self.dirs) is not None and hostmod.current(self.dirs).name == c:
                 log(f'host {c} is already built')
