@@ -91,7 +91,6 @@ Other games in the Supported games table may work but have not been tried on Lin
 ## Known issues
 
 - **Super Mario Odyssey** crashes now and then. If it happens, send the log (below).
-- **Sleep during a game** can hang the GPU after waking. Quit the game before suspending the Thor. A fix is in progress.
 - **Gyro** sensitivity differs from what games expect. This comes from ArmadaOS and will be fixed there, not in Peanuts. If you bind the gyro in Steam
   Input instead (to a stick or the mouse), add the line `DM_DECK_IMU=0` for that game (see below) so it isn't applied twice.
 - Game settings like resolution or a frame rate cap are not in the manager yet.
