@@ -118,8 +118,13 @@ Please don't report Linux problems to the upstream Peanuts Native project: this 
 
 ## Uninstalling
 
-Remove the Peanuts Native entry and each game's entry from Steam, then remove `~/.local/share/peanuts` (games, packs, saves and logs), `~/.config/peanuts`,
-`~/.local/bin/peanuts` and `~/.local/share/applications/peanuts.desktop`. Back up `~/.local/share/peanuts/saves` first if you want to keep your saves.
-The build container image is the one named `localhost/peanuts-build` in `podman images`; remove it with `podman rmi <its name>`.
+```
+~/.local/share/peanuts/src/linux/launcher/uninstall.sh
+```
+
+It asks before doing anything (`--yes` skips the question). It removes the Peanuts Steam entries and their artwork (your other shortcuts stay), the `peanuts`
+command, the desktop entry, the settings, the build container images and everything in `~/.local/share/peanuts` **except your saves**. Saves stay in
+`~/.local/share/peanuts/saves`, and a later install picks them up again. Add `--delete-saves` to remove them too, or `--keep-images` to keep the container
+images. Your game folders and Lepton are never touched. Restart Steam afterwards to see the entries gone.
 
 For the details behind each step, the command line and the folder layout, see [launcher/README.md](launcher/README.md).
