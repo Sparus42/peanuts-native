@@ -63,14 +63,14 @@ class Backend(QObject):
         self._log = []
         self._line.connect(self._append)
         self._finished.connect(self._done)
-        self._version, self._available = relmod.describe(), ''
+        self._version, self._available = relmod.describe(self.dirs), ''
         self.refresh()
         self._check_release()
 
     def _check_release(self):
         """Asks GitHub for a newer release in the background (nothing shown when it cannot be reached)"""
         def body():
-            self._available = relmod.available(self.settings)
+            self._available = relmod.available(self.settings, self.dirs)
             self.versionChanged.emit()
         threading.Thread(target=body, daemon=True).start()
 
@@ -225,7 +225,7 @@ class Backend(QObject):
     def updatePeanuts(self):
         def fn(log):
             relmod.update(self.settings, self.dirs, log=log)
-            self._version, self._available = relmod.describe(), ''
+            self._version, self._available = relmod.describe(self.dirs), ''
             self.versionChanged.emit()
             return self._after_sync(self._sync(log))
         self._start('Updating Peanuts', fn)

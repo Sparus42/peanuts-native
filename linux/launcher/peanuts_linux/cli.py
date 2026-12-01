@@ -59,7 +59,7 @@ def cmd_setup(args):
     print(f'fonts:         {yes(st["fonts"])}' + (f' (from {st["firmware_source"]})' if st['firmware_source'] else '')
           + ('' if st['fonts'] else '  (--firmware <firmware folder or .zip>; optional: without them games use a Latin-only font)'))
     print(f'Lepton:        ' + (st['lepton'] or ('off' if st['lepton_setting'] == 'off' else 'not found')) + ' (optional)')
-    print(f'version:       {relmod.describe()} (channel {relmod.channel(s)})')
+    print(f'version:       {relmod.describe(d)} (channel {relmod.channel(s)})')
     print(f'host:          {st["host"] or "not installed (peanuts update)"}')
     print(f'podman:        {yes(st["podman"])}')
     print(f'Steam:         {"found" if st["steam"] else "no Steam user found"}')
@@ -195,10 +195,14 @@ def cmd_update(args):
             s['channel'] = args.channel
             s.save()
         if args.list:
-            cur = relmod.version()
-            for r in relmod.releases():
-                print(('* ' if r['tag'] == cur else '  ') + r['tag'] + ('  (prerelease)' if r['prerelease'] else ''))
-            print(f'channel: {relmod.channel(s)}; this checkout: {relmod.describe()}')
+            cur = relmod.installed(d)
+            rels = relmod.releases(s)
+            for r in rels:
+                mark = '* ' if cur and (r['repo'].lower(), r['tag']) == (cur[0].lower(), cur[1]) else '  '
+                print(mark + relmod.label(r) + f'  {r["published"][:10]}' + ('  (prerelease)' if r['prerelease'] else ''))
+            for e in rels.errors:
+                print(f'not checked: {e}', file=sys.stderr)
+            print(f'channel: {relmod.channel(s)}; looked in: {", ".join(relmod.sources(s))}; this is: {relmod.describe(d)}')
             return 0
         if not args.no_host:
             relmod.update(s, d, to=args.to, jobs=args.jobs, build=not args.no_build)
@@ -303,7 +307,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_env)
     p = sub.add_parser('update', help='to the newest release and its prebuilt host (or main, built here), then sync Steam (the manager\'s Update Peanuts)')
     p.add_argument('--channel', choices=relmod.CHANNELS, help='release (default), prerelease, or main (built here); kept for later updates')
-    p.add_argument('--to', metavar='TAG', help='a release to go to, an older one too (linux-v0.1.0)')
+    p.add_argument('--to', metavar='TAG', help='a release to go to, an older one too: its tag (linux-v0.1.0), or <owner>/<repo>@<tag> (--list shows them)')
     p.add_argument('--list', action='store_true', help='the releases, and which one this is')
     p.add_argument('--no-steam', action='store_true', help='leave the Steam entries as they are')
     p.add_argument('--no-host', action='store_true', help='only set --channel (install.sh)')

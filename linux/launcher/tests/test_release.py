@@ -39,7 +39,8 @@ def rel(blob, sums=None, tag='linux-v0.1.0'):
     name = 'peanuts-linux-0.1.0-aarch64.tar.gz'
     sha = hashlib.sha256(blob).hexdigest()
     files = {name: blob, 'SHA256SUMS': f'{sums or sha}  {name}\n'.encode()}
-    r = {'tag': tag, 'prerelease': False, 'assets': {n: (f'https://example.invalid/{n}', None) for n in files}}
+    r = {'repo': 'Sparus42/peanuts-native', 'tag': tag, 'prerelease': False, 'published': '2026-12-01T00:00:00Z',
+         'assets': {n: (f'https://example.invalid/{n}', None) for n in files}}
     return r, (lambda url, accept=None: Resp(files[url.rsplit('/', 1)[1]]))
 
 
@@ -52,13 +53,61 @@ class ReleaseTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_order_and_channels(self):
-        tags = ['linux-v0.2.0-rc1', 'linux-v0.10.0', 'linux-v0.2.0', 'linux-v0.9.1']
-        self.assertEqual(sorted(tags, key=release.key), ['linux-v0.2.0-rc1', 'linux-v0.2.0', 'linux-v0.9.1', 'linux-v0.10.0'])
-        rels = [{'tag': 'linux-v0.3.0-rc1', 'prerelease': True}, {'tag': 'linux-v0.2.0', 'prerelease': False}]
-        self.assertEqual(release.newest('release', rels)['tag'], 'linux-v0.2.0')
-        self.assertEqual(release.newest('prerelease', rels)['tag'], 'linux-v0.3.0-rc1')
+    def api(self, by_repo):
+        """_get answering the releases API of each repository with the given releases"""
+        import json
+
+        def get(url, accept=None):
+            repo = url.split('/repos/')[1].split('/releases')[0]
+            if repo not in by_repo:
+                raise release.ReleaseError('cannot reach GitHub (test)')
+            return Resp(json.dumps(by_repo[repo]).encode())
+        return get
+
+    @staticmethod
+    def gh(tag, published, archive=True, pre=False):
+        names = (['peanuts-linux-1-aarch64.tar.gz', 'SHA256SUMS'] if archive else []) + ['app.apk']
+        return {'tag_name': tag, 'prerelease': pre, 'draft': False, 'published_at': published,
+                'assets': [{'name': n, 'browser_download_url': 'https://example.invalid/' + n} for n in names]}
+
+    def test_sources_and_newest(self):
+        self.enterContext(mock.patch.object(release, 'repo_slug', return_value='Sparus42/peanuts-native'))
+        self.assertEqual(release.sources({}), ['Sparus42/peanuts-native', 'igawa6/peanuts-native'])
+        self.assertEqual(release.sources({'release_repos': ['a/b', 'a/b', 'bad']}), ['a/b'])
+        api = {'Sparus42/peanuts-native': [self.gh('linux-v0.1.0', '2026-12-02T00:00:00Z'), self.gh('linux-v0.2.0-rc1', '2026-12-05T00:00:00Z', pre=True)],
+               'igawa6/peanuts-native': [self.gh('v0.1.9-1', '2026-11-20T00:00:00Z', archive=False), self.gh('v0.2.0', '2026-12-03T00:00:00Z')]}
+        with mock.patch.object(release, '_get', self.api(api)):
+            rels = release.releases({})
+        # upstream's Android-only release is not one; the newest published wins across repositories
+        self.assertEqual([release.label(r) for r in rels], ['linux-v0.2.0-rc1', 'igawa6/peanuts-native@v0.2.0', 'linux-v0.1.0'])
+        self.assertEqual(release.label(release.newest('release', rels)), 'igawa6/peanuts-native@v0.2.0')
+        self.assertEqual(release.newest('prerelease', rels)['tag'], 'linux-v0.2.0-rc1')
+        self.assertEqual(release.find(rels, 'igawa6/peanuts-native@v0.2.0')['repo'], 'igawa6/peanuts-native')
+        self.assertEqual(release.find(rels, 'linux-v0.1.0')['repo'], 'Sparus42/peanuts-native')
+        self.assertIsNone(release.find(rels, 'v9'))
         self.assertEqual(release.channel({'channel': 'nonsense'}), 'release')
+        # one repository unreachable: the other's releases still count
+        with mock.patch.object(release, '_get', self.api({'igawa6/peanuts-native': api['igawa6/peanuts-native']})):
+            rels = release.releases({})
+        self.assertEqual(len(rels), 1)
+        self.assertEqual(len(rels.errors), 1)
+        with mock.patch.object(release, '_get', self.api({})), self.assertRaises(release.ReleaseError):
+            release.releases({})
+
+    def test_available(self):
+        self.enterContext(mock.patch.object(release, 'repo_slug', return_value='Sparus42/peanuts-native'))
+        r, get = rel(archive())
+        with mock.patch.object(release, '_get', get):
+            release.install_host(self.dirs, r, log=lambda m: None)
+        self.assertEqual(release.describe(self.dirs), 'linux-v0.1.0')
+        api = {'Sparus42/peanuts-native': [self.gh('linux-v0.1.0', '2026-12-01T00:00:00Z')],
+               'igawa6/peanuts-native': [self.gh('v0.2.0', '2026-12-03T00:00:00Z')]}
+        with mock.patch.object(release, '_get', self.api(api)):
+            self.assertEqual(release.available({}, self.dirs), 'igawa6/peanuts-native@v0.2.0')
+            self.assertEqual(release.available({'channel': 'main'}, self.dirs), '')
+        api['igawa6/peanuts-native'] = []
+        with mock.patch.object(release, '_get', self.api(api)):
+            self.assertEqual(release.available({}, self.dirs), '')
 
     def test_install(self):
         r, get = rel(archive())
@@ -85,7 +134,7 @@ class ReleaseTest(unittest.TestCase):
 
     def test_no_release_follows_main(self):
         s = {'channel': 'release'}
-        with mock.patch.object(release, 'releases', return_value=[]), mock.patch.object(release, 'to_main') as tm, \
+        with mock.patch.object(release, 'releases', return_value=release.Releases()), mock.patch.object(release, 'to_main') as tm, \
                 mock.patch.object(release, '_build_if_needed') as b:
             release.update(s, self.dirs, log=lambda m: None)
         tm.assert_called_once()

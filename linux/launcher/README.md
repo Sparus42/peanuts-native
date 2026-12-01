@@ -46,12 +46,13 @@ peanuts steam sync && peanuts steam restart
 
 Updating: **Update Peanuts** (or `peanuts update`) follows the channel in the settings (`channel`), then syncs Steam:
 
-- `release` (the default): the checkout moves to the newest `linux-v` release's tag and that release's host is downloaded (sha256 checked) into
-  `host/<commit>`, so nothing is built on the device. A release without an archive, or no release at all yet, falls back to `main`.
-- `prerelease`: the same, with prereleases (`linux-v0.2.0-rc1`).
+- `release` (the default): the checkout moves to the newest release's tag and that release's host is downloaded (sha256 checked) into
+  `host/<commit>`, so nothing is built on the device. Releases are looked for in origin and in upstream Peanuts Native (`release_repos`;
+  [linux/release](../release/README.md#upstream)); one without the Linux archive doesn't count. No release at all yet falls back to `main`.
+- `prerelease`: the same, with prereleases.
 - `main`: the checkout follows the main branch and the host is built here when the commit changed (as before releases).
 
-`peanuts update --channel main` (or `release`) switches. Going back to an earlier release: `peanuts update --to linux-v0.1.0`, which moves the checkout and
+`peanuts update --channel main` (or `release`) switches. Going back to an earlier release: `peanuts update --to linux-v0.1.0` (or `--to igawa6/peanuts-native@v0.2.0`), which moves the checkout and
 the host together (they must match: shader chain and profiles); `peanuts update --list` lists the releases. The manager's top line shows the version
 and when a newer release is out. The checkout is the manager's own, so commits made in it are replaced, while changed files stop the update. Prepare
 still builds packs in the podman container either way.

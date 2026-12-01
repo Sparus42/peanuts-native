@@ -245,7 +245,7 @@ def status(settings, dirs, lepton):
         'lepton_packs': sum(1 for g in games.values() if g.pack is None and g.lepton_pack is not None),
         'host': hd.name if hd else '',
         'checkout': hostmod.commit(),
-        'version': relmod.describe(),
+        'version': relmod.describe(dirs),
         'channel': relmod.channel(settings),
         'podman': bool(shutil.which('podman')),
         'steam': bool(steam.user_config(settings.get('steam_user', ''))),
