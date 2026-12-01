@@ -10,6 +10,8 @@ Lepton is not needed: the game folders, keys and firmware are chosen in Setup. A
 
 ## Install
 
+A step-by-step guide for players is in [../INSTALL-ARMADA.md](../INSTALL-ARMADA.md).
+
 You need: your games (.nsp, .xci or .nup), the `prod.keys` dumped from your own Switch, and (recommended, for the games' own fonts) its firmware, as a
 folder of `.nca` files or a `.zip`. ArmadaOS has Python, PySide6, SDL3 and podman already.
 

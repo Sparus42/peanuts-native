@@ -1,0 +1,130 @@
+# Installing Peanuts Native on ArmadaOS (AYN Thor)
+
+This runs Switch games you own natively on the AYN Thor under ArmadaOS, **without Lepton or the Android app**. Games show up as entries in Steam and
+are played from Game Mode, with the Eden Duo companion on the bottom screen.
+
+> [!WARNING]
+> This is an early test build. Only three games have been tried (see [What works](#what-works)), and things will break. Keep backups of your saves.
+
+## What you need
+
+- An **AYN Thor running ArmadaOS**, using **Armada's default GPU driver**. Other drivers (for example the DroidDeck one) caused GPU faults on the bottom
+  screen; switch back to the default before testing.
+- Free storage: a few GB for the build container, plus each game you prepare (about the size of the game again, plus a few GB for its build).
+- An internet connection for the first build (it downloads Fedora packages into a container).
+- **Your own** `prod.keys`, dumped from your own Switch.
+- **Your own** Switch firmware dump, as a folder of `.nca` files or a `.zip` (recommended: games take their fonts from it).
+- **Your own** game dumps with their updates: `.nsp` (tested) or `.nup`. `.xci`, `.nsz` and `.xcz` files are listed too but have not been tried.
+  A game needs the update version in the [Supported games](../README.md#supported-games) table.
+
+ArmadaOS has no compiler, so everything is built inside a `fedora:44` podman container. Python, PySide6, SDL3, git and podman come with ArmadaOS, so
+there is nothing else to install. This project contains no keys, firmware or games and never downloads any.
+
+## 1. Install
+
+You need a terminal on the Thor once (Desktop Mode, or SSH from another computer). Run:
+
+```
+git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
+~/.local/share/peanuts/src/linux/launcher/install.sh
+peanuts steam restart
+```
+
+- `install.sh` adds the `peanuts` command (`~/.local/bin/peanuts`), a **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
+  If Steam has no signed-in user yet, it says so; sign in, then run `peanuts steam sync`.
+- Steam only reads new entries when it starts: `peanuts steam restart` restarts it (in Game Mode the session restarts, about 20 seconds).
+
+Keep the clone where it is: the manager updates itself from that folder.
+
+## 2. Setup (in Game Mode)
+
+Start **Peanuts Native** from your Steam library. On its first start it opens **Setup**. Move with the D-pad, **A** chooses, **B** goes back. Files and
+folders are picked with a built-in browser; **Y** jumps to Home, `~/Games`, `~/.switch` and memory cards or USB drives.
+
+Steps 1, 2 and 4 are required.
+
+1. **Game folders.** Where your games are. The default is `~/Games/Switch`; add as many as you like, including a memory card. They are only read.
+2. **Your prod.keys.** Copied into Peanuts' data folder.
+3. **Firmware fonts** (recommended). Choose your firmware folder or `.zip`; the fonts are read out of it. Without them games use a Latin-only system font.
+4. **Build Peanuts.** Builds the program that runs games. The first time also makes the build container, which takes a while.
+5. **Lepton** (optional). Only if you used the Peanuts Android app under Lepton: it imports that app's keys, fonts and game packs, and copies each game's
+   save the first time you start it here. Lepton's files are never changed. Set it to off if you don't want this.
+6. **Steam entries**, then 7. **Restart Steam.**
+
+## 3. Prepare a game
+
+Back in the library, open a game and press **Prepare**. This imports NSP files, rewrites the game's code, translates its shaders and installs its
+Eden Duo companion. It takes a long time: Super Mario Odyssey took about 30 minutes on the Thor. Keep the Thor awake and plugged in.
+
+When it finishes, the manager adds the game to Steam. Press **Restart Steam** (top row) and the game appears in your library. Start it from Steam like any
+other game. Steam Input works as usual, so you can rebind controls in Steam.
+
+The game's page also has **In Steam: on/off**, **Install or update the companion**, and **Last log**.
+
+## Companions on the bottom screen
+
+In Game Mode the companion opens on the bottom screen on its own when a game starts, with touch. If ArmadaLive is on that screen, it hands the screen over.
+Companions come from the [Eden Duo companions](https://github.com/igawa6/eden-duo-companions) catalog; a game without one there just has no companion.
+
+## Saves
+
+Saves live in `~/.local/share/peanuts/saves/<title ID>`. If Lepton is turned on in Setup, a game's save is copied from the Android app the first time the
+game starts here; after that the two are separate, and a save Peanuts already has is never replaced. Saves from Eden are not imported yet.
+
+## Updating
+
+Press **Update Peanuts** in the manager (top row). It pulls the latest version, rebuilds what changed and updates Steam. If a game then says **Shaders need
+rebuilding**, open it and press **Prepare** again (Fire Emblem: Three Houses needs a new pack from the Android app for that). The same from a terminal: `peanuts update`.
+
+Don't edit files in `~/.local/share/peanuts/src`: the update replaces local commits and refuses to run over changed files.
+
+## What works
+
+| Game | State |
+|---|---|
+| Super Mario 3D World + Bowser's Fury | Plays at 60 fps. Prepare builds it on the Thor. No companion in the catalog. |
+| Super Mario Odyssey | Plays. Prepare builds it on the Thor and installs its companion. Rare crashes are being looked into. |
+| Fire Emblem: Three Houses | Plays at 60 fps, with its companion. Its shaders need a step Linux can't do yet, so it needs the pack made by the Peanuts Android app under Lepton (Setup step 5); its button is **Copy the pack from Lepton** instead of Prepare. |
+
+Other games in the Supported games table may work but have not been tried on Linux. A game marked **No profile** isn't supported at all.
+
+## Known issues
+
+- **Super Mario Odyssey** crashes now and then. If it happens, send the log (below).
+- **Sleep during a game** can hang the GPU after waking. Quit the game before suspending the Thor. A fix is in progress.
+- **Gyro** sensitivity differs from what games expect. This comes from ArmadaOS and will be fixed there, not in Peanuts. If you bind the gyro in Steam
+  Input instead (to a stick or the mouse), add the line `DM_DECK_IMU=0` for that game (see below) so it isn't applied twice.
+- Game settings like resolution or a frame rate cap are not in the manager yet.
+
+Per-game extra settings go in `~/.config/peanuts/settings.json`, under the game's title ID:
+
+```json
+{ "games": { "0100000000010000": { "env": ["DM_DECK_IMU=0"] } } }
+```
+
+## Reporting a problem
+
+Each start writes a log to `~/.local/share/peanuts/logs/<title ID>-<date>-<time>.log` (the last 5 per game are kept). The game's **Last log** button shows
+the end of the newest one.
+
+Send the person who shared this fork with you:
+
+- the log file,
+- the game, its title ID and its update version,
+- the Peanuts version (the `host ...` line at the top of the manager),
+- what you did just before the problem.
+
+Please don't report Linux problems to the upstream Peanuts Native project: this port is separate.
+
+## Uninstalling
+
+```
+~/.local/share/peanuts/src/linux/launcher/uninstall.sh
+```
+
+It asks before doing anything (`--yes` skips the question). It removes the Peanuts Steam entries and their artwork (your other shortcuts stay), the `peanuts`
+command, the desktop entry, the settings, the build container images and everything in `~/.local/share/peanuts` **except your saves**. Saves stay in
+`~/.local/share/peanuts/saves`, and a later install picks them up again. Add `--delete-saves` to remove them too, `--keep-images` to keep the container
+images, or `--keep-packs` to keep the prepared games (`packs/` and the imported `games/`), so a reinstall needs no Prepare for them. Your game folders and Lepton are never touched. Restart Steam afterwards to see the entries gone.
+
+For the details behind each step, the command line and the folder layout, see [launcher/README.md](launcher/README.md).
