@@ -1,6 +1,7 @@
 // PNRT shim implementations: logging sink, thread helpers, content hash, the std::filesystem VFS
 // and the pluggable guest-memory accessor.
 
+#include <cstdlib>
 #include <algorithm>
 #include <set>
 #include <atomic>
@@ -677,6 +678,21 @@ bool RunWithGuestStopped(const std::function<void()>& fn) {
             g_guest.resume(g_guest.user);
         }
     };
+    // PN_COMPANION_STOP_ONLY=1 (a diagnostic): the game's threads are stopped and resumed as for a write, but the write is not made and is reported refused. It
+    // tells a fault of the stop itself (the host's thread pause) from one of the write (a module changing the game's state under it): a module that keeps asking
+    // stops the game far more often than its writes ever would
+    static const bool stop_only = [] { const char* e = std::getenv("PN_COMPANION_STOP_ONLY"); return e && *e && std::strcmp(e, "0") != 0; }();
+    if (stop_only) {
+        static std::atomic<bool> said{false};
+        g_guest.resume(g_guest.user);
+        g_stops.fetch_add(1, std::memory_order_relaxed);
+        g_stop_failed.fetch_add(1, std::memory_order_relaxed);
+        if (!said.exchange(true)) {
+            LOG_WARNING(Core, "peanuts_rt: PN_COMPANION_STOP_ONLY: the game's threads are stopped for each companion write, but no write is made");
+        }
+        ReportStops(MonoNs());
+        return false;
+    }
     {
         ++t_stopped_depth;
         const Resume resume;
