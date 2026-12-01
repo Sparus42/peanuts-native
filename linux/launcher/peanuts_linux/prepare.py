@@ -15,7 +15,7 @@ def adopt(tid, dirs, lepton, log=print):
     """Copies Lepton's pack of tid into the data folder's packs/<tid> (a pack there is replaced only once the copy is whole). Returns the Pack"""
     tid = tid.upper()
     if lepton is None:
-        raise PrepareError('Lepton\'s Peanuts data was not found')
+        raise PrepareError('this game cannot be built on Linux yet, and no Peanuts Android app data was found under Lepton to copy its pack from')
     src = lepton.pack(tid)
     if packmod.find(src) is None:
         raise PrepareError(f'Lepton has no usable pack for {tid} ({src})')
@@ -61,8 +61,8 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     from . import host as hostmod
     from .paths import REPO
     tid = game.title_id
-    if not (dirs.keys / 'prod.keys').is_file():
-        raise PrepareError('no prod.keys: run setup (it copies them from Lepton) or put them in ' + str(dirs.keys))
+    if not dirs.prod_keys.is_file():
+        raise PrepareError('no prod.keys: add your keys in Setup (or `peanuts setup --keys <prod.keys>`)')
     inputs = _inputs(game, settings)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')

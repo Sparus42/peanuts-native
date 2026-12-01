@@ -2,6 +2,7 @@
 
 Prepares and manages Peanuts Native games on ARM Linux (ArmadaOS on the AYN Thor), so each ready game is a Steam entry you start in Game Mode. It does what the Android
 launcher does around a game, without Lepton: finds the games, gets each one a pack, keeps one generic `nxhost` built, and starts a game with the host's environment.
+Lepton is not needed: the game folders, keys and firmware are chosen in Setup. A player who used the Peanuts Android app under Lepton can import from it.
 
 - `peanuts` (the command line, Python standard library only) is the backend. Steam's entries run `peanuts run <title ID>`.
 - `peanuts ui` is the manager: fullscreen, driven by the controller (A to choose, B to go back), for Game Mode. It needs PySide6 (ArmadaOS ships it) and reads
@@ -9,25 +10,48 @@ launcher does around a game, without Lepton: finds the games, gets each one a pa
 
 ## Install
 
-From a checkout the manager can keep up to date (`Update Peanuts`, or `peanuts update`, moves it to its upstream branch, builds the host when the commit changed and syncs Steam; the checkout is the manager's own, so commits made in it are replaced, while changed files stop the update):
+You need: your games (.nsp, .xci or .nup), the `prod.keys` dumped from your own Switch, and (recommended, for the games' own fonts) its firmware, as a
+folder of `.nca` files or a `.zip`. ArmadaOS has Python, PySide6, SDL3 and podman already.
 
 ```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
 ~/.local/share/peanuts/src/linux/launcher/install.sh     # ~/.local/bin/peanuts and a desktop entry
-peanuts setup                                            # finds Lepton, copies prod.keys and the firmware fonts
-peanuts host build                                       # the generic host, in a fedora:44 podman container (ArmadaOS has no compiler)
-peanuts adopt                                            # copies the packs the Android app made under Lepton
-peanuts steam sync && peanuts steam restart              # a Steam entry per ready game, and one for the manager
+peanuts ui                                               # or, in Game Mode, add ~/.local/bin/peanuts (launch options: ui) to Steam
 ```
+
+The manager opens **Setup** on its first start (and whenever a step a game needs is missing; it is also the first button of the library). Each row is a
+step, chosen with the D-pad and A; files and folders are chosen with a controller-friendly browser (A opens or chooses, B goes up, Y shows the places: home,
+`~/Games`, `~/.switch`, memory cards and USB drives under `/run/media`):
+
+1. **Game folders**: where your games are (default `~/Games/Switch`; any number, also on a memory card). Only read.
+2. **prod.keys**: copied into the data folder.
+3. **Firmware fonts**: the shared fonts are read from your firmware by the importer in the build container; a folder that has them as `.ttf` files
+   (`standard.ttf`, ...) is copied as it is. Without them, games draw text with a Latin-only font.
+4. **Build Peanuts**: the generic host, in a fedora:44 podman container (the first build downloads Fedora's packages).
+5. **Lepton** (optional): found under Steam's compatdata when the Peanuts Android app is there; imports its keys, fonts and packs, and each game's save at
+   its first start. Turn it off, or choose its prefix, there.
+6. **Steam entries**, then 7. **Restart Steam**: an entry per ready game, and one for the manager.
+
+The same from the command line:
+
+```
+peanuts setup --add-game-dir /run/media/armada/SD/switch --keys ~/prod.keys --firmware ~/Firmware.zip   # without options: what is set and what is missing
+peanuts host build
+peanuts prepare <title ID>                               # each game (peanuts list shows them)
+peanuts steam sync && peanuts steam restart
+```
+
+Updating: **Update Peanuts** (or `peanuts update`) moves the checkout to its upstream branch, builds the host when the commit changed and syncs Steam; the
+checkout is the manager's own, so commits made in it are replaced, while changed files stop the update.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `peanuts setup [--lepton <prefix>] [--game-dir <dir>]...` | finds the Android app's data under Lepton, copies `prod.keys` and the firmware fonts, sets the game folders (default `~/Games/Switch`) |
+| `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
 | `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when the game's shaders need a step on the device (GLSLC capture, Unreal archives: Fire Emblem: Three Houses) |
-| `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own) |
+| `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept) |
 | `peanuts update [-j N]` | what `Update Peanuts` does: the checkout to its upstream branch, a host of the new commit, `steam sync` |
@@ -42,8 +66,8 @@ As the Android launcher's `GameActivity`: `DM_ROMFS` (the game's `.nup` with the
 file that holds it), `DM_SAVE`, `DM_TEMP`, `DM_ROOT`, `DM_CTL`, `DM_FONT_DIR` (the firmware fonts), and `DM_PROFILE_PATH`, `DM_PROFILE_SEED`, `DM_PROFILE_PAIRS`,
 `DM_PROFILE_PROGRAMS` for the generic host. A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
 
-The first start of a game copies its save from Lepton when Lepton has one; Lepton's own folder is never written to, and a save the manager already has is never
-replaced.
+When Lepton is used (Setup), the first start of a game copies its save from Lepton when Lepton has one; Lepton's own folder is never written to, and a save the
+manager already has is never replaced. `PN_COMPANION_DIR` is the data folder's `companions/`.
 
 ## Folders
 
@@ -57,7 +81,9 @@ Everything the manager writes is under `~/.local/share/peanuts` (`PEANUTS_DATA`)
 | `companions-src/`, `companions-dl/`, `companions-build/` | the companions' checkout, downloaded packages and module builds |
 | `packs/<title ID>` | packs |
 | `saves/<title ID>`, `temp/<title ID>`, `root`, `aoc/<title ID>` | what `DM_SAVE`, `DM_TEMP`, `DM_ROOT` and `DM_AOC_DIR` point at |
-| `keys/prod.keys`, `fonts/` | copied from Lepton |
+| `keys/prod.keys` | your keys (Setup copies them) |
+| `firmware/fonts/` | the firmware's shared fonts (`DM_FONT_DIR`), with the system data the importer takes beside them in `firmware/` (an older install's `fonts/` is used while it is the only one) |
+| `importer-build/` | the importer (`nximport_cli`), built in the container to read a firmware |
 | `companions/` | Eden Duo packages (the host's default search folder, [companions/README.md](../companions/README.md)) |
 | `logs/` | one log per start |
 
@@ -81,13 +107,13 @@ package with a native module gets that module built for linux-aarch64 from a che
 
 `shortcuts.vdf` is Steam's binary key-value file. A sync changes only the entries whose launch options are `run <title ID>` (and the manager's, `ui`), keeps every
 field it does not set and every other shortcut as it was, and copies the file to `shortcuts.vdf.peanuts-<time>` first (the last 5 are kept). A renamed game keeps
-its app id, so its artwork and play time stay. Shortcuts made by hand before the manager (named `Peanuts: <game>`, running a `.sh` script) are removed by a sync, which adds its own in their place. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. Steam reads
+its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. Steam reads
 shortcuts when it starts, so a change shows after **Restart Steam** (in Game Mode that restarts the session, about 20 s). Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 
 ## Not yet
 
-- The GLSLC capture and Unreal shader steps on Linux: until then those games (Fire Emblem: Three Houses) take the pack the Android app made under Lepton.
+- The GLSLC capture and Unreal shader steps on Linux: until then those games (Fire Emblem: Three Houses) need the pack the Android app made under Lepton.
 - Android's game settings (resolution, frame rate cap) as rows instead of extra environment lines.
 - Saves from Eden.
 

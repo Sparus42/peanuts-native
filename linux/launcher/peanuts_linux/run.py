@@ -35,24 +35,9 @@ def first_save(dirs, lepton, save_id, log=print):
 
 
 def setup_files(dirs, lepton, log=print):
-    """keys/prod.keys and fonts/ from Lepton, when the data folder has none yet. Returns what it copied"""
-    done = []
-    if lepton is None:
-        return done
-    if lepton.keys and not (dirs.keys / 'prod.keys').is_file():
-        dirs.keys.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(lepton.keys, dirs.keys / 'prod.keys')
-        os.chmod(dirs.keys / 'prod.keys', 0o600)
-        done.append('keys')
-    if lepton.fonts and not (dirs.fonts / 'standard.ttf').is_file():
-        dirs.fonts.mkdir(parents=True, exist_ok=True)
-        for f in lepton.fonts.iterdir():
-            if f.is_file() and f.suffix.lower() == '.ttf':
-                shutil.copyfile(f, dirs.fonts / f.name)
-        done.append('fonts')
-    for d in done:
-        log(f'[peanuts] setup: copied the {d} from {lepton.prefix}')
-    return done
+    """The keys and fonts from Lepton when the data folder has none yet (setup.lepton_files). Returns what it copied"""
+    from .setup import lepton_files
+    return lepton_files(dirs, lepton, log)
 
 
 def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
@@ -77,7 +62,8 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
     if (dirs.fonts / 'standard.ttf').is_file():
         env['DM_FONT_DIR'] = str(dirs.fonts)
     else:
-        problems.append('no firmware fonts (peanuts setup copies them from Lepton): the host uses the system font, Latin only')
+        problems.append('no firmware fonts (Setup reads them from your firmware): the host uses the system font, Latin only')
+    env['PN_COMPANION_DIR'] = str(dirs.companions)   # where companion.install puts them (the host's default is only right for the default data folder)
     env.update(hostmod.profile_files(host_dir, game.title_id))
     env['DM_BUILD_COMMIT'] = host_dir.name
     if prepare:
@@ -123,7 +109,7 @@ def run(tid, settings, dirs, lepton, wait=True):
                 raise RunError(f'{g.name}: {library.STATE_TEXT.get(g.state, g.state)}. {g.note}')
             hd = hostmod.current(dirs)
             if hd is None:
-                raise RunError('no host built yet: open Peanuts and update it, or run `peanuts host build`')
+                raise RunError('no host built yet: open Peanuts Native and finish Setup, or run `peanuts host build`')
             argv, env, problems = environment(g, settings, dirs, lepton, hd, log)
         except (RunError, packmod.PackError, hostmod.HostError, OSError) as e:
             log(f'[RED] [peanuts] {e}')

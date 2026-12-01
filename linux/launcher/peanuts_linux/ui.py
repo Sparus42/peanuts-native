@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, prepare, steam
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, prepare, setup as setupmod, steam
 from .cli import exe_path
 from .paths import Dirs, REPO, Settings
 
@@ -45,6 +45,7 @@ class Backend(QObject):
     messageChanged = Signal()
     logChanged = Signal()
     hostChanged = Signal()
+    setupChanged = Signal()
     _line = Signal(str)
     _finished = Signal(str)
 
@@ -55,6 +56,7 @@ class Backend(QObject):
         self.dirs = Dirs()
         self.lepton = leptonmod.find(self.settings.get('lepton_prefix', ''))
         self._games = []
+        self._setup = {}
         self._busy = False
         self._message = ''
         self._log = []
@@ -83,8 +85,11 @@ class Backend(QObject):
     @Property(str, constant=True)
     def checkout(self): return hostmod.commit()
 
-    @Property(bool, constant=True)
+    @Property(bool, notify=setupChanged)
     def hasLepton(self): return self.lepton is not None
+
+    @Property('QVariantMap', notify=setupChanged)
+    def setup(self): return self._setup
 
     def _set_message(self, m):
         self._message = m
@@ -103,8 +108,10 @@ class Backend(QObject):
             d['icon'] = f'image://icon/{tid}?{int(time.time())}'
             out.append(d)
         self._games = out
+        self._setup = setupmod.status(self.settings, self.dirs, self.lepton)
         self.gamesChanged.emit()
         self.hostChanged.emit()
+        self.setupChanged.emit()
 
     def _action(self, g):
         """The game page's main button label, or '' when it has none"""
@@ -221,6 +228,97 @@ class Backend(QObject):
             return 'No log yet: this game has not been started from Peanuts.'
         lines = logs[-1].read_text(errors='replace').splitlines()
         return logs[-1].name + '\n\n' + '\n'.join(lines[-120:])
+
+    # ---- Setup: the player's folders and files ----
+    @Slot(result='QVariantList')
+    def places(self):
+        """Where the file browser starts: home, its game and download folders, memory cards and USB drives, the whole system"""
+        home = Path.home()
+        out = [{'name': 'Home', 'path': str(home), 'kind': 'place'}]
+        for name, p in (('Games', home / 'Games'), ('Downloads', home / 'Downloads'), ('Keys (~/.switch)', home / '.switch')):
+            if p.is_dir():
+                out.append({'name': name, 'path': str(p), 'kind': 'place'})
+        user = os.environ.get('USER') or home.name
+        for base in (Path('/run/media') / user, Path('/run/media'), Path('/media'), Path('/mnt')):
+            try:
+                kids = sorted(p for p in base.iterdir() if p.is_dir() and not (base == Path('/run/media') and p.name == user))
+            except OSError:
+                continue
+            for p in kids:
+                out.append({'name': f'Drive: {p.name}', 'path': str(p), 'kind': 'place'})
+        out.append({'name': 'The whole system (/)', 'path': '/', 'kind': 'place'})
+        return out
+
+    @Slot(str, str, result='QVariantList')
+    def listDir(self, path, mode):
+        """A folder's entries for the browser: folders first, then the files the mode takes (file: any file; any: .zip files; dir: none).
+        mode any and dir begin with a row that chooses the folder itself"""
+        d = Path(path)
+        out = []
+        if mode in ('dir', 'any'):
+            out.append({'name': 'Use this folder', 'path': str(d), 'kind': 'use'})
+        try:
+            entries = sorted(d.iterdir(), key=lambda p: p.name.lower())
+        except OSError as e:
+            return out + [{'name': f'Cannot open this folder: {e.strerror}', 'path': '', 'kind': 'note'}]
+        dirs, files = [], []
+        for e in entries:
+            if e.name.startswith('.') and e.name != '.switch':
+                continue
+            try:
+                if e.is_dir():
+                    dirs.append({'name': e.name + '/', 'path': str(e), 'kind': 'dir'})
+                elif mode == 'file' or (mode == 'any' and e.suffix.lower() in setupmod.FIRMWARE_EXT):
+                    files.append({'name': e.name, 'path': str(e), 'kind': 'file'})
+            except OSError:
+                continue
+        return out + dirs + files
+
+    @Slot(str, result=str)
+    def parentDir(self, path):
+        """The folder above, or '' (the places) from / or a place's own folder above which there is nothing to choose"""
+        p = Path(path)
+        return '' if p == p.parent else str(p.parent)
+
+    @Slot(str, str, result=str)
+    def choose(self, purpose, path):
+        """The browser's choice: '' when it is done, 'task' when it started a task (shown on the task page), else what went wrong"""
+        try:
+            if purpose == 'keys':
+                setupmod.import_keys(self.settings, self.dirs, path)
+            elif purpose == 'gamedir':
+                setupmod.add_game_dir(self.settings, path)
+            elif purpose == 'lepton':
+                self.lepton = setupmod.set_lepton(self.settings, path)
+            elif purpose == 'firmware':
+                p = Path(path)
+                if not (p.is_dir() and (p / 'standard.ttf').is_file()) and not self.dirs.prod_keys.is_file():
+                    return 'Add your prod.keys first: the firmware is read with them'
+                if self._busy:
+                    return 'Wait for the task that is running'
+                self._start('Reading the firmware', lambda log: (setupmod.import_firmware(self.settings, self.dirs, path, log), 'Fonts added')[1])
+                return 'task'
+            else:
+                return f'unknown choice {purpose}'
+        except (setupmod.SetupError, OSError) as e:
+            return str(e)
+        self.refresh()
+        return ''
+
+    @Slot(str)
+    def removeGameDir(self, path):
+        setupmod.remove_game_dir(self.settings, path)
+        self.refresh()
+
+    @Slot(str)
+    def setLepton(self, value):
+        """'' finds it under Steam, 'off' never uses it"""
+        self.lepton = setupmod.set_lepton(self.settings, value)
+        self.refresh()
+
+    @Slot()
+    def importLepton(self):
+        self._start('Importing from Lepton', lambda log: f'{setupmod.import_lepton(self.settings, self.dirs, self.lepton, log)} packs copied from Lepton')
 
     @Slot()
     def quit(self):

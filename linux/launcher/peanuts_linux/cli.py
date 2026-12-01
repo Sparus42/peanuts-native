@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, run as runmod, steam
+from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, run as runmod, setup as setupmod, steam
 from .paths import Dirs, REPO, Settings
 
 
@@ -24,18 +24,46 @@ def exe_path():
 
 
 def cmd_setup(args):
+    """Sets what was given, then shows what is set and what a game still needs"""
     s, d, lp = context(args)
-    if args.lepton:
-        s['lepton_prefix'] = args.lepton
-        lp = leptonmod.find(args.lepton)
-    if args.game_dir:
-        s['game_dirs'] = args.game_dir
-    print(f'game folders: {", ".join(s["game_dirs"])}')
-    print(f'Lepton: {lp.prefix if lp else "not found"}')
-    print(f'data folder: {d.root}')
-    done = runmod.setup_files(d, lp)
-    print('copied: ' + (', '.join(done) if done else 'nothing (already there, or no Lepton)'))
+    try:
+        if args.lepton is not None:
+            lp = setupmod.set_lepton(s, '' if args.lepton == 'auto' else args.lepton)
+        if args.game_dir:
+            s['game_dirs'] = []
+            for g in args.game_dir:
+                setupmod.add_game_dir(s, g)
+        for g in args.add_game_dir or []:
+            setupmod.add_game_dir(s, g)
+        if args.keys:
+            setupmod.import_keys(s, d, args.keys)
+        if args.import_lepton:
+            setupmod.import_lepton(s, d, lp)
+        elif lp is not None:
+            setupmod.lepton_files(d, lp)
+        if args.firmware:
+            setupmod.import_firmware(s, d, args.firmware)
+    except (setupmod.SetupError, hostmod.HostError, prepare.PrepareError, OSError) as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
     s.save()
+    st = setupmod.status(s, d, lp)
+    yes = lambda b: 'yes' if b else 'no'
+    print(f'data folder:   {d.root}')
+    for f in st['game_dirs']:
+        print(f'game folder:   {f["path"]}' + ('' if f['exists'] else '  (missing)'))
+    if not st['game_dirs']:
+        print('game folder:   none (--add-game-dir <folder>)')
+    print(f'games found:   {st["games"]}')
+    print(f'prod.keys:     {yes(st["keys"])}' + (f' (from {st["keys_source"]})' if st['keys_source'] else '') + ('' if st['keys'] else '  (--keys <prod.keys>)'))
+    print(f'fonts:         {yes(st["fonts"])}' + (f' (from {st["firmware_source"]})' if st['firmware_source'] else '')
+          + ('' if st['fonts'] else '  (--firmware <firmware folder or .zip>; optional: without them games use a Latin-only font)'))
+    print(f'Lepton:        ' + (st['lepton'] or ('off' if st['lepton_setting'] == 'off' else 'not found')) + ' (optional)')
+    print(f'host:          {st["host"] or "not built (peanuts host build)"}')
+    print(f'podman:        {yes(st["podman"])}')
+    print(f'Steam:         {"found" if st["steam"] else "no Steam user found"}')
+    if st['missing']:
+        print('still needed:  ' + ', '.join(st['missing']))
     return 0
 
 
@@ -210,9 +238,13 @@ def main(argv=None):
             pass
     ap = argparse.ArgumentParser(prog='peanuts', description='Peanuts Native game manager for Linux')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    p = sub.add_parser('setup', help='find Lepton, copy the keys and fonts, set the game folders')
-    p.add_argument('--lepton', help='the Lepton prefix (default: found under Steam compatdata)')
+    p = sub.add_parser('setup', help='the game folders, keys and firmware fonts (and Lepton, optional); without options: what is set')
     p.add_argument('--game-dir', action='append', help='a game folder (repeat for more; replaces the list)')
+    p.add_argument('--add-game-dir', action='append', help='a game folder to add to the list')
+    p.add_argument('--keys', help='your prod.keys (copied into the data folder)')
+    p.add_argument('--firmware', help='your firmware: a folder of its .nca files or its .zip (the fonts are read from it), or a folder of the fonts as .ttf files')
+    p.add_argument('--lepton', help='the Peanuts Android app under Lepton, an optional source: auto (found under Steam, the default), off, or its prefix')
+    p.add_argument('--import-lepton', action='store_true', help='copy Lepton\'s keys, fonts and packs (of games that have none)')
     p.set_defaults(fn=cmd_setup)
     p = sub.add_parser('list', help='the library and each game\'s state')
     p.add_argument('--json', action='store_true')

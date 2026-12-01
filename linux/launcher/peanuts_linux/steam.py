@@ -189,9 +189,9 @@ class Wanted:
         self.tid, self.name, self.art = tid.upper(), name, art or {}
 
 
-def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=True, manager_art=None):
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=False, manager_art=None):
     """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
-    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy). Returns a list of what changed ('added X', 'updated X', 'removed X')"""
+    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy; off by default: only the very first install had them). Returns a list of what changed ('added X', 'updated X', 'removed X')"""
     config = Path(config)
     path = config / 'shortcuts.vdf'
     top = load(path)

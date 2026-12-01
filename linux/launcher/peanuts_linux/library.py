@@ -150,7 +150,7 @@ def evaluate(g, settings, dirs, lepton, chain=None):
         from .prepare import pc_buildable
         g.note = ('Prepare builds its pack on this device' if pc_buildable(g.title_id) else
                   'Prepare copies the pack the Android app made under Lepton (its shaders need a step on the device)' if lp else
-                  'Its shaders need a step on the device: prepare it in the Android app under Lepton first')
+                  'Its shaders need a step Linux cannot do yet: it needs a pack made by the Peanuts Android app (under Lepton)')
         return g
     if g.pack.shader_version != chain:
         g.state = NEEDS_SHADERS

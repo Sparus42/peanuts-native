@@ -1,7 +1,7 @@
 """Where the launcher keeps its files, and its settings.
 
 Everything it writes is under the data folder (XDG_DATA_HOME/peanuts, else ~/.local/share/peanuts) and the settings file (XDG_CONFIG_HOME/peanuts/settings.json).
-Game folders and the Android app's data under Lepton are only read."""
+Game folders, the player's keys and firmware, and the Android app's data under Lepton (an optional source) are only read."""
 import json
 import os
 from pathlib import Path
@@ -32,9 +32,19 @@ class Dirs:
         self.root = Path(root) if root else data_dir()
 
     def __getattr__(self, name):
-        if name in ('packs', 'saves', 'temp', 'aoc', 'logs', 'keys', 'fonts', 'host', 'profiles', 'games', 'work', 'icons', 'grid'):
+        if name in ('packs', 'saves', 'temp', 'aoc', 'logs', 'keys', 'host', 'profiles', 'games', 'work', 'icons', 'grid', 'firmware'):
             return self.root / name
         raise AttributeError(name)
+
+    @property
+    def fonts(self):
+        """DM_FONT_DIR: firmware/fonts (the importer writes the console's other system data beside it, in firmware/); an older install's fonts/
+        while it is the only one with the fonts"""
+        new, old = self.root / 'firmware' / 'fonts', self.root / 'fonts'
+        return old if (old / 'standard.ttf').is_file() and not (new / 'standard.ttf').is_file() else new
+
+    @property
+    def prod_keys(self): return self.root / 'keys' / 'prod.keys'
 
     @property
     def sysroot(self): return self.root / 'root'   # DM_ROOT
@@ -49,7 +59,9 @@ class Dirs:
 
 DEFAULTS = {
     'game_dirs': [str(Path.home() / 'Games' / 'Switch')],
-    'lepton_prefix': '',            # empty: found by lepton.find()
+    'lepton_prefix': '',            # empty: found by lepton.find() under Steam's compatdata; 'off': never used; else the prefix to use
+    'keys_source': '',              # the prod.keys the player chose (copied to the data folder's keys/prod.keys)
+    'firmware_source': '',          # the firmware folder or .zip (or a folder of fonts) the player chose (fonts read into firmware/fonts)
     'nup_beside_nsp': False,        # .nup files made from NSP files: beside them, or under the data folder's games/
     'steam_user': '',               # empty: the Steam user with the newest localconfig.vdf
     'games': {},                    # title ID -> {'steam': bool, 'env': [KEY=VALUE, ...], 'game': path of the chosen .nup / dump}

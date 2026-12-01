@@ -12,11 +12,11 @@ chmod +x "$HOME/.local/bin/peanuts"
 cat > "$HOME/.local/share/applications/peanuts.desktop" <<EOS
 [Desktop Entry]
 Type=Application
-Name=Peanuts
+Name=Peanuts Native
 Comment=Prepare and manage Peanuts Native games
 Exec=$HOME/.local/bin/peanuts ui
 Terminal=false
 Categories=Game;
 EOS
 echo "installed: $HOME/.local/bin/peanuts (runs $here/peanuts)"
-echo "next: peanuts setup, then peanuts ui (or peanuts host build, peanuts adopt, peanuts steam sync)"
+echo "next: peanuts ui (Setup opens on its first start: game folders, prod.keys, firmware, build), or see linux/launcher/README.md for the commands"
