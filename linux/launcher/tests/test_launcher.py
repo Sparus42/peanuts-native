@@ -346,6 +346,18 @@ class TestSteam(unittest.TestCase):
 
 
 class TestPrepare(unittest.TestCase):
+    def test_inputs_leave_out_unknown_updates(self):
+        tid = '01006AE02236C000'   # Double Dragon Revive: the profile has v0 and v65536
+        self.assertEqual(library.profile_versions(tid), {0, 65536})
+        with tempfile.TemporaryDirectory() as d:
+            names = [f'DDR [{tid}][v0][Base].nsp', 'DDR [01006AE02236C800][v65536][Update].nsp', 'DDR [01006AE02236C800][v196608][Update].nsp']
+            for n in names:
+                (Path(d) / n).write_bytes(b'')
+            g = library.Game(tid)
+            g.files = [nupinfo.from_name(Path(d) / n) for n in names]
+            got = [p.name for p in prepare._inputs(g, {}, log=lambda m: None)]
+            self.assertEqual(got, names[:2])
+
     def test_pc_buildable(self):
         from peanuts_linux import prepare
         self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey

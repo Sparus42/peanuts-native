@@ -5,7 +5,7 @@ import re
 import shlex
 import shutil
 
-from . import pack as packmod
+from . import library, pack as packmod
 
 
 class PrepareError(Exception):
@@ -45,12 +45,22 @@ def folder_name(name):
     return re.sub(r'-{2,}', '-', name).strip(' -.')
 
 
-def _inputs(game, settings):
-    """The files a build starts from: the newest .nup that holds the game, else every NSP / XCI of the title (base, updates, add-ons)"""
+def _inputs(game, settings, log=print):
+    """The files a build starts from: the newest .nup that holds the game, else every NSP / XCI of the title (base, updates, add-ons) but the updates
+    the profile has no build for (a newer update than it knows: the builder would refuse it), so the newest update it knows is used, or the base game"""
     nups = [f for f in game.files if f.path.suffix.lower() == '.nup']
     if nups:
         return [max(nups, key=lambda f: ((f.newest_update or 0), f.path.stat().st_mtime)).path]
-    return [f.path for f in game.files]
+    known = library.profile_versions(game.title_id)
+    files = []
+    for f in game.files:
+        ups = [p.version for p in f.packages if p.kind == 'update']
+        if known is not None and ups and not any(v in known for v in ups):
+            have = ', '.join('base' if v == 0 else f'v{v}' for v in sorted(known))
+            log(f'{f.path.name}: the profile has no build for update v{max(ups)} (it has {have}), so it is left out')
+            continue
+        files.append(f.path)
+    return files
 
 
 def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None):
@@ -61,7 +71,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     from . import host as hostmod
     from .paths import REPO
     tid = game.title_id
-    inputs = _inputs(game, settings)
+    inputs = _inputs(game, settings, log)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')
     podman, img = hostmod.ensure_image(log)
@@ -171,7 +181,7 @@ def capture_glslc(game, settings, dirs, log=print, jobs=None):
     Returns the folder"""
     import subprocess
     import time
-    from . import host as hostmod, library, run as runmod
+    from . import host as hostmod, run as runmod
     tid = game.title_id
     want = glslc_wanted(tid)
     work = dirs.work / f'{tid}-work'
