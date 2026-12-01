@@ -1,0 +1,253 @@
+"""Prebuilt releases (linux/release/README.md): a tag linux-v<version> on GitHub, whose archive holds the generic nxhost, every game's profile and
+nximport_cli, built in CI from that tag. The manager follows a channel (settings 'channel'):
+
+  release      the newest linux-v release (the default): the checkout is moved to its tag and its host downloaded, so nothing is built here
+  prerelease   the same, prereleases (linux-v0.2.0-rc1) included
+  main         the main branch, its host built here in the build container (as before releases)
+
+A checkout and a host always come from the same commit: a downloaded host goes to host/<commit>/, the folder `peanuts host build` would make for it.
+A release without an archive (or none at all yet) falls back to building here."""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from . import host as hostmod
+from .paths import REPO
+
+CHANNELS = ('release', 'prerelease', 'main')
+TAG = re.compile(r'^linux-v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?$')
+ARCHIVE = re.compile(r'^peanuts-linux-.+-aarch64\.tar\.gz$')
+DEFAULT_REPO = 'Sparus42/peanuts-native'
+
+
+class ReleaseError(Exception):
+    pass
+
+
+def channel(settings):
+    c = settings.get('channel', 'release')
+    return c if c in CHANNELS else 'release'
+
+
+def repo_slug():
+    """owner/name of the checkout's origin on GitHub (a fork's own releases), else this repository"""
+    url = hostmod._git('config', '--get', 'remote.origin.url').stdout.strip()
+    m = re.search(r'github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$', url)
+    return f'{m.group(1)}/{m.group(2)}' if m else DEFAULT_REPO
+
+
+def key(tag):
+    """Sort key of a linux-v tag: a prerelease comes before its release"""
+    m = TAG.match(tag)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4) is None, m.group(4) or '')
+
+
+def _get(url, accept='application/vnd.github+json'):
+    req = urllib.request.Request(url, headers={'Accept': accept, 'User-Agent': 'peanuts-linux'})
+    try:
+        return urllib.request.urlopen(req, timeout=60)
+    except (urllib.error.URLError, OSError) as e:
+        raise ReleaseError(f'cannot reach GitHub ({e})') from None
+
+
+def releases(slug=None):
+    """The published linux-v releases, newest first: {'tag', 'prerelease', 'assets': {name: (url, sha256 or None)}}"""
+    with _get(f'https://api.github.com/repos/{slug or repo_slug()}/releases?per_page=100') as r:
+        body = json.loads(r.read())
+    out = []
+    for r in body:
+        if r.get('draft') or not TAG.match(r.get('tag_name', '')):
+            continue
+        assets = {}
+        for a in r.get('assets', []):
+            dig = a.get('digest') or ''
+            assets[a['name']] = (a['browser_download_url'], dig[7:] if dig.startswith('sha256:') else None)
+        out.append({'tag': r['tag_name'], 'prerelease': bool(r.get('prerelease')), 'assets': assets})
+    return sorted(out, key=lambda r: key(r['tag']), reverse=True)
+
+
+def newest(ch, rels):
+    for r in rels:
+        if ch == 'prerelease' or not r['prerelease']:
+            return r
+    return None
+
+
+def version():
+    """The linux-v tag the checkout is at, or '' (on main, or between releases)"""
+    r = hostmod._git('describe', '--tags', '--exact-match', '--match', 'linux-v*', 'HEAD')
+    return r.stdout.strip() if r.returncode == 0 else ''
+
+
+def describe():
+    """What the manager shows: the release, or main and the commit"""
+    return version() or f'main {hostmod.commit()}'
+
+
+def _tracked_changes():
+    return hostmod._git('status', '--porcelain', '--untracked-files=no').stdout.strip()
+
+
+def checkout(tag, log=print):
+    """Moves the checkout to a release's tag (detached)"""
+    if hostmod._git('fetch', '--quiet', '--force', 'origin', f'+refs/tags/{tag}:refs/tags/{tag}', log=log).returncode:
+        raise ReleaseError(f'git fetch of {tag} failed')
+    if _tracked_changes():
+        raise ReleaseError('this checkout has local changes; not moving it (see git status)')
+    old = hostmod.commit()
+    if hostmod._git('checkout', '--quiet', '--detach', f'refs/tags/{tag}', log=log).returncode:
+        raise ReleaseError(f'git checkout {tag} failed')
+    log(f'checkout: {old} -> {tag} ({hostmod.commit()})')
+
+
+def to_main(log=print):
+    """Back on the main branch (after releases), then to its upstream"""
+    if hostmod._git('symbolic-ref', '-q', 'HEAD').returncode:
+        if _tracked_changes():
+            raise ReleaseError('this checkout has local changes; not moving it (see git status)')
+        hostmod._git('fetch', '--quiet', 'origin', 'main', log=log)
+        if hostmod._git('checkout', '--quiet', '-B', 'main', '--track', 'origin/main', log=log).returncode:
+            raise ReleaseError('git checkout main failed')
+    hostmod.update_checkout(log)
+
+
+def _sums(rel):
+    """name -> sha256 from the release's SHA256SUMS, and the digests GitHub keeps of each file"""
+    out = {n: d for n, (u, d) in rel['assets'].items() if d}
+    if 'SHA256SUMS' in rel['assets']:
+        with _get(rel['assets']['SHA256SUMS'][0], 'application/octet-stream') as r:
+            for line in r.read().decode('utf-8', 'replace').splitlines():
+                c = line.split()
+                if len(c) == 2 and re.fullmatch(r'[0-9a-f]{64}', c[0]):
+                    name = c[1].lstrip('*')
+                    if name in out and out[name] != c[0]:
+                        raise ReleaseError(f'SHA256SUMS and GitHub disagree about {name}')
+                    out[name] = c[0]
+    return out
+
+
+def install_host(dirs, rel, log=print):
+    """Downloads the release's archive (checked against its sha256), unpacks it into host/<commit> and makes it current. The checkout must be at the
+    release's tag. Returns the host folder"""
+    c = hostmod.commit()
+    have = dirs.host / c
+    if (have / 'nxhost').is_file():
+        log(f'host {c} ({rel["tag"]}) is already here')
+        hostmod.use(dirs, c)
+        return have
+    names = [n for n in rel['assets'] if ARCHIVE.match(n)]
+    if len(names) != 1:
+        raise ReleaseError(f'{rel["tag"]} has no Linux archive')
+    name = names[0]
+    want = _sums(rel).get(name)
+    if not want:
+        raise ReleaseError(f'{rel["tag"]} has no checksum for {name}')
+    dirs.host.mkdir(parents=True, exist_ok=True)
+    part = dirs.host / '.download.tar.gz'
+    h, n = hashlib.sha256(), 0
+    log(f'downloading {name}')
+    with _get(rel['assets'][name][0], 'application/octet-stream') as r, open(part, 'wb') as f:
+        while chunk := r.read(1 << 20):
+            h.update(chunk)
+            f.write(chunk)
+            n += len(chunk)
+    if h.hexdigest() != want:
+        part.unlink()
+        raise ReleaseError(f'{name}: checksum mismatch (got {h.hexdigest()}, expected {want})')
+    log(f'{n >> 20} MB, sha256 checked')
+    tmp = dirs.host / f'.{c}.new'
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir()
+    try:
+        with tarfile.open(part, 'r:gz') as t:
+            t.extractall(tmp, filter='data')
+        tops = [p for p in tmp.iterdir() if p.is_dir()]
+        if len(tops) != 1 or not (tops[0] / 'nxhost').is_file():
+            raise ReleaseError(f'{name} has no nxhost')
+        top = tops[0]
+        built = (top / 'commit').read_text().strip() if (top / 'commit').is_file() else ''
+        if built != c:
+            raise ReleaseError(f'{name} was built from {built or "an unknown commit"}, the checkout is at {c}')
+        for exe in ('nxhost', 'nximport_cli'):
+            if (top / exe).is_file():
+                os.chmod(top / exe, 0o755)
+        shutil.rmtree(have, ignore_errors=True)
+        os.replace(top, have)
+        os.utime(have)   # builds() orders hosts by this: the archive's own time is the CI build's
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        part.unlink(missing_ok=True)
+    hostmod.use(dirs, c)
+    hostmod.prune(dirs, keep=2)
+    log(f'host {c} ({rel["tag"]}) installed')
+    return have
+
+
+def _build_if_needed(dirs, log, jobs=None):
+    c = hostmod.commit()
+    cur = hostmod.current(dirs)
+    if cur is not None and cur.name == c:
+        log(f'host {c} is already built')
+    elif (dirs.host / c / 'nxhost').is_file():
+        hostmod.use(dirs, c)
+        log(f'host {c}: using the one built before')
+    else:
+        hostmod.build(dirs, log=log, jobs=jobs)
+
+
+def update(settings, dirs, to=None, log=print, jobs=None, build=True):
+    """What Update Peanuts does before the Steam sync: the checkout to the channel's newest (or to the tag `to`, for going back), and its host.
+    build=False (install.sh) leaves a host that cannot be downloaded to Setup's build"""
+    ch = channel(settings)
+
+    def here():
+        if build:
+            _build_if_needed(dirs, log, jobs)
+        else:
+            log('the host is built later: Setup, Get Peanuts')
+    if to is None and ch == 'main':
+        to_main(log)
+        return here()
+    rels = releases()
+    rel = next((r for r in rels if r['tag'] == to), None) if to else newest(ch, rels)
+    if rel is None:
+        if to:
+            raise ReleaseError(f'no release {to} (peanuts update --list shows them)')
+        log('no Linux release yet: following main')
+        to_main(log)
+        return here()
+    checkout(rel['tag'], log)
+    try:
+        install_host(dirs, rel, log)
+    except ReleaseError as e:
+        log(f'{e}: building the host here instead' if build else str(e))
+        here()
+
+
+def ensure_host(settings, dirs, log=print, jobs=None):
+    """Setup's host step: on a release channel, what Update Peanuts does (a fresh clone of main moves to the newest release); on main, a build here"""
+    if channel(settings) == 'main':
+        return hostmod.build(dirs, log=log, jobs=jobs)
+    return update(settings, dirs, log=log, jobs=jobs)
+
+
+def available(settings):
+    """The newer release the channel offers, or '' (also on main, and when GitHub cannot be reached)"""
+    ch = channel(settings)
+    if ch == 'main':
+        return ''
+    try:
+        rel = newest(ch, releases())
+    except ReleaseError:
+        return ''
+    cur = version()
+    if rel is None or (cur and key(rel['tag']) <= key(cur)):
+        return ''
+    return rel['tag']

@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, run as runmod, setup as setupmod, steam
+from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, release as relmod, run as runmod, setup as setupmod, steam
 from .paths import Dirs, REPO, Settings
 
 
@@ -59,7 +59,8 @@ def cmd_setup(args):
     print(f'fonts:         {yes(st["fonts"])}' + (f' (from {st["firmware_source"]})' if st['firmware_source'] else '')
           + ('' if st['fonts'] else '  (--firmware <firmware folder or .zip>; optional: without them games use a Latin-only font)'))
     print(f'Lepton:        ' + (st['lepton'] or ('off' if st['lepton_setting'] == 'off' else 'not found')) + ' (optional)')
-    print(f'host:          {st["host"] or "not built (peanuts host build)"}')
+    print(f'version:       {relmod.describe()} (channel {relmod.channel(s)})')
+    print(f'host:          {st["host"] or "not installed (peanuts update)"}')
     print(f'podman:        {yes(st["podman"])}')
     print(f'Steam:         {"found" if st["steam"] else "no Steam user found"}')
     if st['missing']:
@@ -138,7 +139,8 @@ def cmd_host(args):
         return 0
     cur = hostmod.current(d)
     for b in hostmod.builds(d):
-        print(('* ' if cur and b.resolve() == cur else '  ') + b.name)
+        v = (b / 'version').read_text().strip() if (b / 'version').is_file() else ''
+        print(('* ' if cur and b.resolve() == cur else '  ') + b.name + (f'  (linux-v{v})' if v else ''))
     if not hostmod.builds(d):
         print('no host built yet: peanuts host build')
     print(f'this checkout: {hostmod.commit()}')
@@ -185,19 +187,26 @@ def wanted(s, d, lp):
 
 
 def cmd_update(args):
-    """What the manager's Update Peanuts does: the checkout to its upstream, a host of the new commit, the Steam entries"""
+    """What the manager's Update Peanuts does: the checkout to the channel's newest release (or main), its host (downloaded, or built here on main),
+    the Steam entries. --to <tag> goes to that release (going back included); --channel sets the channel first"""
     s, d, lp = context(args)
     try:
-        hostmod.update_checkout()
-        c = hostmod.commit()
-        cur = hostmod.current(d)
-        if cur is not None and cur.name == c:
-            print(f'host {c} is already built')
-        else:
-            hostmod.build(d, jobs=args.jobs)
-    except (hostmod.HostError, OSError) as e:
+        if args.channel:
+            s['channel'] = args.channel
+            s.save()
+        if args.list:
+            cur = relmod.version()
+            for r in relmod.releases():
+                print(('* ' if r['tag'] == cur else '  ') + r['tag'] + ('  (prerelease)' if r['prerelease'] else ''))
+            print(f'channel: {relmod.channel(s)}; this checkout: {relmod.describe()}')
+            return 0
+        if not args.no_host:
+            relmod.update(s, d, to=args.to, jobs=args.jobs, build=not args.no_build)
+    except (relmod.ReleaseError, hostmod.HostError, OSError) as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1
+    if args.no_steam:
+        return 0
     args.action, args.dry_run, args.no_manager = 'sync', False, False
     return cmd_steam(args)
 
@@ -292,7 +301,13 @@ def main(argv=None):
     p = sub.add_parser('env', help='print the environment a game would start with')
     p.add_argument('title_id')
     p.set_defaults(fn=cmd_env)
-    p = sub.add_parser('update', help='update this checkout, build its host when it changed, sync Steam (the manager\'s Update Peanuts)')
+    p = sub.add_parser('update', help='to the newest release and its prebuilt host (or main, built here), then sync Steam (the manager\'s Update Peanuts)')
+    p.add_argument('--channel', choices=relmod.CHANNELS, help='release (default), prerelease, or main (built here); kept for later updates')
+    p.add_argument('--to', metavar='TAG', help='a release to go to, an older one too (linux-v0.1.0)')
+    p.add_argument('--list', action='store_true', help='the releases, and which one this is')
+    p.add_argument('--no-steam', action='store_true', help='leave the Steam entries as they are')
+    p.add_argument('--no-host', action='store_true', help='only set --channel (install.sh)')
+    p.add_argument('--no-build', action='store_true', help='download the host, never build it here (install.sh)')
     p.add_argument('-j', '--jobs', type=int)
     p.set_defaults(fn=cmd_update)
     p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart, remove (every Peanuts entry, for uninstall.sh)')

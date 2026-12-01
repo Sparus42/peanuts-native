@@ -8,10 +8,11 @@
 The player's files and Lepton's are never written."""
 import os
 import shlex
+import subprocess
 import shutil
 from pathlib import Path
 
-from . import host as hostmod, lepton as leptonmod, library, prepare
+from . import host as hostmod, lepton as leptonmod, library, prepare, release as relmod
 
 
 class SetupError(Exception):
@@ -122,10 +123,22 @@ def read_firmware(dirs, src, log=print):
         mount, fw = f'{src.parent}:/fw:ro', f'/fw/{src.name}'
     else:
         raise SetupError(f'{src} is not a firmware folder or .zip')
-    podman, img = hostmod.ensure_image(log)
     dirs.firmware.mkdir(parents=True, exist_ok=True)
     new = dirs.firmware / 'fonts.new'
     shutil.rmtree(new, ignore_errors=True)
+    hd = hostmod.current(dirs)
+    cli = hd / 'nximport_cli' if hd else None
+    if cli is not None and cli.is_file():
+        # a release's host comes with the importer (linux/release/README.md): no container needed
+        log(f'reading the fonts from {src}')
+        r = subprocess.run([str(cli), '--keys', str(dirs.prod_keys), 'fonts', str(src), str(new)], capture_output=True, text=True)
+        for line in (r.stdout + r.stderr).splitlines()[-30:]:
+            log(line)
+        if r.returncode:
+            shutil.rmtree(new, ignore_errors=True)
+            raise SetupError(f'the fonts could not be read from {src.name} (is it a whole firmware, and are the keys from the same or a newer firmware?)')
+        return _fonts_done(dirs, src, new, log)
+    podman, img = hostmod.ensure_image(log)
     script = ('set -e; cmake -S /src/dm/peanuts/import -B /data/importer-build -DCMAKE_BUILD_TYPE=Release >/data/importer-build.log 2>&1 '
               '&& cmake --build /data/importer-build --target nximport_cli >>/data/importer-build.log 2>&1 || { tail -30 /data/importer-build.log; exit 1; }; '
               f"/data/importer-build/nximport_cli --keys /data/keys/prod.keys fonts {shlex.quote(fw)} /data/firmware/fonts.new")
@@ -136,6 +149,10 @@ def read_firmware(dirs, src, log=print):
     except hostmod.HostError:
         shutil.rmtree(new, ignore_errors=True)
         raise SetupError(f'the fonts could not be read from {src.name} (is it a whole firmware, and are the keys from the same or a newer firmware?)') from None
+    return _fonts_done(dirs, src, new, log)
+
+
+def _fonts_done(dirs, src, new, log):
     if not _fonts_in(new):
         shutil.rmtree(new, ignore_errors=True)
         raise SetupError(f'{src.name} gave no standard.ttf')
@@ -228,6 +245,8 @@ def status(settings, dirs, lepton):
         'lepton_packs': sum(1 for g in games.values() if g.pack is None and g.lepton_pack is not None),
         'host': hd.name if hd else '',
         'checkout': hostmod.commit(),
+        'version': relmod.describe(),
+        'channel': relmod.channel(settings),
         'podman': bool(shutil.which('podman')),
         'steam': bool(steam.user_config(settings.get('steam_user', ''))),
     }
