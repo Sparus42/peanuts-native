@@ -106,8 +106,17 @@ def cmd_prepare(args):
     if g is None:
         print(f'{args.title_id} is not in the library', file=sys.stderr)
         return 1
+    unknown = prepare.unknown_updates(g)
+    try_updates = args.updates == 'try'
+    if unknown and args.updates == 'ask' and args.source != 'lepton':
+        if sys.stdin.isatty():
+            ans = input(f'{g.name}: the profile has no build for update v{unknown[-1]}. Try building with it anyway (untested)? '
+                        'No leaves it out and builds the newest update the profile knows [y/N] ')
+            try_updates = ans.strip().lower() in ('y', 'yes')
+        else:
+            print(f'{g.name}: update v{unknown[-1]} is left out (the profile has no build for it); --updates try builds with it')
     try:
-        how = prepare.prepare(g, s, d, lp, source=args.source, companion=not args.no_companion, jobs=args.jobs)
+        how = prepare.prepare(g, s, d, lp, source=args.source, companion=not args.no_companion, jobs=args.jobs, try_updates=try_updates)
     except (prepare.PrepareError, hostmod.HostError, OSError) as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1
@@ -290,6 +299,8 @@ def main(argv=None):
     p.add_argument('--source', choices=('auto', 'build', 'lepton'), default='auto')
     p.add_argument('--no-companion', action='store_true')
     p.add_argument('-j', '--jobs', type=int, help='parallel jobs for the rewrite and the shader library (default: the builder\'s)')
+    p.add_argument('--updates', choices=('ask', 'skip', 'try'), default='ask',
+                   help='updates the profile has no build for: ask (on a terminal; else skip), skip them, or try building with the newest (untested)')
     p.set_defaults(fn=cmd_prepare)
     p = sub.add_parser('companion', help='install or update a game\'s Eden Duo companion (its module built for linux-aarch64)')
     p.add_argument('title_id')

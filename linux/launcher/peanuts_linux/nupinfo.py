@@ -69,9 +69,10 @@ class Info:
         return max(ups) if ups else None
 
     def meta(self, key):
-        """title / publisher / version / icon (bytes) from the base package's meta block, else the newest update's"""
-        for p in sorted(self.packages, key=lambda p: (p.kind != 'base', -p.version)):
-            if key in p.meta:
+        """title / publisher / version / icon (bytes) / languages from the base package's meta block, else the newest update's (languages: the newest update's first)"""
+        order = (lambda p: (p.kind != 'update', -p.version)) if key == 'languages' else (lambda p: (p.kind != 'base', -p.version))
+        for p in sorted(self.packages, key=order):
+            if key in p.meta and not (key == 'languages' and p.kind == 'addon'):
                 return p.meta[key]
         return None
 
@@ -90,11 +91,14 @@ def _meta(path, moff, msize):
         recs.append((t, b[o + REC.size:o + REC.size + n]))
         o += REC.size + n
     shift = 1 if any(t == 0 for t, _ in recs) else 0   # android/NUP.md: a block with a type 0 record numbers the rest one lower
-    names = {3 - shift: 'icon', 4 - shift: 'version', 5 - shift: 'title', 6 - shift: 'publisher'}
+    names = {2 - shift: 'nacp', 3 - shift: 'icon', 4 - shift: 'version', 5 - shift: 'title', 6 - shift: 'publisher'}
     out = {}
     for t, d in recs:
         k = names.get(t)
-        if k == 'icon':
+        if k == 'nacp':   # the control.nacp: only its SupportedLanguageFlag (bit i: lang.NACP_LANGUAGES[i]) is kept, as the Android app's Nup.Meta.languages
+            if len(d) >= 0x3030 and struct.unpack_from('<I', d, 0x302C)[0]:
+                out['languages'] = struct.unpack_from('<I', d, 0x302C)[0]
+        elif k == 'icon':
             out[k] = d
         elif k:
             out[k] = d.decode('utf-8', 'replace').rstrip('\0')

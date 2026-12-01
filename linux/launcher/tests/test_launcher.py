@@ -346,6 +346,21 @@ class TestSteam(unittest.TestCase):
 
 
 class TestPrepare(unittest.TestCase):
+    def test_inputs_leave_out_unknown_updates(self):
+        tid = '01006AE02236C000'   # Double Dragon Revive: the profile has v0 and v65536
+        self.assertEqual(library.profile_versions(tid), {0, 65536})
+        with tempfile.TemporaryDirectory() as d:
+            names = [f'DDR [{tid}][v0][Base].nsp', 'DDR [01006AE02236C800][v65536][Update].nsp', 'DDR [01006AE02236C800][v196608][Update].nsp']
+            for n in names:
+                (Path(d) / n).write_bytes(b'')
+            g = library.Game(tid)
+            g.files = [nupinfo.from_name(Path(d) / n) for n in names]
+            got = [p.name for p in prepare._inputs(g, {}, log=lambda m: None)]
+            self.assertEqual(got, names[:2])
+            self.assertEqual(prepare.unknown_updates(g), [196608])
+            got = [p.name for p in prepare._inputs(g, {}, log=lambda m: None, try_updates=True)]   # the player chose to try it
+            self.assertEqual(got, names)
+
     def test_pc_buildable(self):
         from peanuts_linux import prepare
         self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
@@ -355,7 +370,8 @@ class TestPrepare(unittest.TestCase):
         self.assertTrue(prepare.ue_own_decoder('0100B7C00933A000'))
         self.assertFalse(prepare.ue_own_decoder('01003E601E324000'))  # DQ III: the builder decodes it by itself
         self.assertFalse(prepare.ue_own_decoder('010055D009F78000'))  # not an Unreal game
-        self.assertFalse(prepare.pc_buildable('0100F4300BF2C000'))   # New Pokémon Snap: refused by the builder
+        self.assertTrue(prepare.pc_buildable('0100F4300BF2C000'))    # New Pokémon Snap: DRPF archives, decoded here with the Oodle worker
+        self.assertTrue(prepare.ue_own_decoder('0100F4300BF2C000'))
         self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
 
     def test_glslc(self):
@@ -411,6 +427,52 @@ class TestHostPrune(unittest.TestCase):
             host.prune(d, keep=2)
             self.assertTrue((d.host / 'aaaaaaaaaaaa').is_dir())
             self.assertTrue((d.host / 'build').is_dir())
+
+class TestLang(unittest.TestCase):
+    def test_codes(self):
+        from peanuts_linux import lang
+        self.assertEqual(lang.code('fr_FR.UTF-8'), 'fr')
+        self.assertEqual(lang.code('fr_CA.UTF-8'), 'fr-CA')
+        self.assertEqual(lang.code('en_GB.UTF-8'), 'en-GB')
+        self.assertEqual(lang.code('es_MX'), 'es-419')
+        self.assertEqual(lang.code('zh_TW.UTF-8'), 'zh-Hant')
+        self.assertEqual(lang.code('de_DE@euro'), 'de')
+        self.assertIsNone(lang.code('C.UTF-8'))
+        self.assertIsNone(lang.code('id_ID.UTF-8'))
+        self.assertEqual(lang.system_tag({'LANG': 'de_DE.UTF-8', 'LC_MESSAGES': 'fr_FR.UTF-8'}), 'fr_FR.UTF-8')
+
+    def test_fit_to_game(self):
+        from peanuts_linux import lang
+        gb_fr = 1 << 1 | 1 << 3   # BritishEnglish, French
+        self.assertEqual(lang.choose(None, 'en_US.UTF-8', gb_fr), 'en-GB')
+        self.assertEqual(lang.choose(None, 'fr_CA.UTF-8', gb_fr), 'fr')
+        self.assertEqual(lang.choose(None, 'ja_JP.UTF-8', gb_fr), 'en-GB')     # not there: the game's first
+        self.assertEqual(lang.choose(None, 'C.UTF-8', gb_fr), 'en-GB')         # no console language: en-US, fitted
+        self.assertIsNone(lang.choose(None, 'C.UTF-8', 0))                     # nothing known: the host's default
+        self.assertEqual(lang.choose('ja', 'fr_FR.UTF-8', 0), 'ja')            # a choice wins over the system
+
+    def test_nacp_record(self):
+        import struct
+        from peanuts_linux import nupinfo
+        nacp = bytearray(0x4000); struct.pack_into('<I', nacp, 0x302C, 0x0A)
+        rec = lambda t, d: struct.pack('<HHI', t, 0, len(d)) + bytes(d)
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            f.write(rec(2, nacp) + rec(5, b'Game'))
+        try:
+            m = nupinfo._meta(f.name, 0 or 0, 0)
+            self.assertEqual(m, {})
+            size = os.path.getsize(f.name)
+            with open(f.name, 'r+b') as g:
+                data = g.read()
+            with open(f.name, 'wb') as g:
+                g.write(b'\0' * 16 + data)
+            m = nupinfo._meta(f.name, 16, size)
+            self.assertEqual(m['languages'], 0x0A)
+            self.assertEqual(m['title'], 'Game')
+        finally:
+            os.unlink(f.name)
+
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -76,7 +76,7 @@ container images. Game folders and Lepton are never touched.
 |---|---|
 | `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
-| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when this device cannot build it (New Pokémon Snap, which the builder refuses) |
+| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept); `build` always builds here |
@@ -91,7 +91,9 @@ container images. Game folders and Lepton are never touched.
 As the Android launcher's `GameActivity`: `DM_ROMFS` (the game's `.nup` with the package `pack.tsv` names), `DM_AOC_DIR` (a link `<n>.nup` per add-on, to the
 file that holds it), `DM_SAVE`, `DM_TEMP`, `DM_ROOT`, `DM_CTL`, `DM_FONT_DIR` (the firmware fonts), and `DM_PROFILE_PATH`, `DM_PROFILE_SEED`, `DM_PROFILE_PAIRS`,
 `DM_PROFILE_PROGRAMS` for the generic host, and `DM_NICK`, the user name games see: `nickname` in `settings.json`, else the Steam user's name (from
-Steam's `config/loginusers.vdf`), at most 32 bytes. A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
+Steam's `config/loginusers.vdf`), at most 32 bytes. `DM_LANG`, the game's language: `language` in `settings.json` (a console code such as `fr` or `en-GB`, for every game or under a
+game's title ID), else the system's (`LC_ALL`, `LC_MESSAGES`, `LANG`), fitted to the languages the game has (its NACP) as the console does; nothing when neither
+is a console language and the game's languages are not known (the host's default, English (US)). A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
 
 When Lepton is used (Setup), the first start of a game copies its save from Lepton when Lepton has one; Lepton's own folder is never written to, and a save the
 manager already has is never replaced. `PN_COMPANION_DIR` is the data folder's `companions/`.
@@ -121,6 +123,11 @@ Prepare runs the PC builder (`peanuts/scripts/peanuts_build.py`, [BUILDER.md](..
 (base, update, DLC) are imported into a `.nup` in the data folder's `games/<name>/` first; a game that already has a `.nup` is packed from it. The pack is made in
 `work/<title ID>-work/android-pack` (the shader cache stays beside it for the next build) and copied to `packs/<title ID>`. The shader translator is the
 repository's bundled build (`dm/gfx/tools/dmsh_xlate_bin`), run on the container's .NET runtime.
+
+An update newer than the profile knows (no `build v<N>` row in its `game.tsv`) is the player's choice. The game page then shows two buttons, and
+`peanuts prepare` asks on a terminal (`--updates skip|try` answers ahead). **Leave it out** builds the newest update the profile knows, or the base game.
+**Try it** builds with that update, passing `--any-version` to the builder. The code patches and shader lists are then the profile's for an older
+build, so this is untested, and `pack_android.py` still stops if the update's shaders are not the profile's.
 
 ## Shaders a game compiles at run time
 
@@ -153,11 +160,11 @@ The builder decodes the Unreal archives of the games in its `PC_DECODE` list by 
 DRAGON QUEST remakes, ...) Prepare gives it the open-source Oodle worker it uses for those (`dm/third_party/ooz`, built once in the container into
 `peanuts/.build/ooz/unoodle`) as `DM_OODLE_OOZ`, so it decodes them the same way instead of with the game's own decoder as the Android app does.
 `pack_android.py` takes the result only when every shader key is the profile's, so a game the worker cannot decode stops with that message instead of
-getting a wrong pack. These games are not tested on a device yet.
+getting a wrong pack. New Pokémon Snap, whose shaders are in Oodle-compressed DRPF archives the builder refuses without a decoder (`PC_REFUSE`), gets
+the worker the same way. These games are not tested on a device yet.
 
 ## Not yet
 
-- New Pokémon Snap (refused by the builder, `PC_REFUSE`): it needs the pack the Android app made under Lepton.
 - Android's game settings (resolution, frame rate cap) as rows instead of extra environment lines.
 - Saves from Eden.
 
