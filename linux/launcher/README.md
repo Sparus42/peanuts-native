@@ -63,7 +63,7 @@ container images. Game folders and Lepton are never touched.
 |---|---|
 | `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
-| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when this device cannot build it (Unreal archives only the game's own decoder reads: Pikmin 4) |
+| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's when this device cannot build it (New Pokémon Snap, which the builder refuses) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept) |
@@ -134,10 +134,17 @@ its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app
 shortcuts when it starts, so a change shows after **Restart Steam** (in Game Mode that restarts the session, about 20 s). Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 
+## Unreal games
+
+The builder decodes the Unreal archives of the games in its `PC_DECODE` list by itself. For every other Unreal game (Pikmin 4, TRIANGLE STRATEGY, the
+DRAGON QUEST remakes, ...) Prepare gives it the open-source Oodle worker it uses for those (`dm/third_party/ooz`, built once in the container into
+`peanuts/.build/ooz/unoodle`) as `DM_OODLE_OOZ`, so it decodes them the same way instead of with the game's own decoder as the Android app does.
+`pack_android.py` takes the result only when every shader key is the profile's, so a game the worker cannot decode stops with that message instead of
+getting a wrong pack. These games are not tested on a device yet.
+
 ## Not yet
 
-- The Unreal games whose archives only the game's own decoder reads (Pikmin 4, TRIANGLE STRATEGY and others the builder does not decode on Linux,
-  `PC_DECODE` in `peanuts_build.py`): until then they need the pack the Android app made under Lepton.
+- New Pokémon Snap (refused by the builder, `PC_REFUSE`): it needs the pack the Android app made under Lepton.
 - Android's game settings (resolution, frame rate cap) as rows instead of extra environment lines.
 - Saves from Eden.
 

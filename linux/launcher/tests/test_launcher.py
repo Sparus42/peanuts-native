@@ -351,7 +351,10 @@ class TestPrepare(unittest.TestCase):
         self.assertTrue(prepare.pc_buildable('0100000000010000'))    # Super Mario Odyssey
         self.assertTrue(prepare.pc_buildable('010055D009F78000'))    # Fire Emblem: Three Houses: its run-time shaders are captured here
         self.assertTrue(prepare.pc_buildable('01003E601E324000'))    # DRAGON QUEST III HD-2D Remake: Unreal archives the builder reads on Linux
-        self.assertFalse(prepare.pc_buildable('0100B7C00933A000'))   # Pikmin 4: Unreal archives only the game's own decoder reads
+        self.assertTrue(prepare.pc_buildable('0100B7C00933A000'))    # Pikmin 4: Unreal archives, decoded here with the Oodle worker
+        self.assertTrue(prepare.ue_own_decoder('0100B7C00933A000'))
+        self.assertFalse(prepare.ue_own_decoder('01003E601E324000'))  # DQ III: the builder decodes it by itself
+        self.assertFalse(prepare.ue_own_decoder('010055D009F78000'))  # not an Unreal game
         self.assertFalse(prepare.pc_buildable('0100F4300BF2C000'))   # New Pokémon Snap: refused by the builder
         self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
 

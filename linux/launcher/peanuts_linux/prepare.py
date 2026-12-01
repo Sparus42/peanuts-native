@@ -90,8 +90,14 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     q = shlex.quote
     args = ' '.join(q(a) for a in mapped)
     cout = '/data/' + str(Path(out).relative_to(dirs.root))
-    script = ('set -e; git config --global --add safe.directory /src; '
-              f'PEANUTS_PYTHON=/opt/peanuts-env/bin/python /src/peanuts/scripts/peanuts-build.sh {args} '
+    script = 'set -e; git config --global --add safe.directory /src; '
+    if ue_own_decoder(tid):
+        # an Unreal game the builder has no checked decoder for: the open-source Oodle worker it uses for its PC_DECODE games, built once into the
+        # checkout's peanuts/.build (where the builder keeps it), is given to it, so it decodes the archives here; pack_android.py still takes the
+        # result only when every shader key is the profile's
+        u = '/src/peanuts/.build/ooz/unoodle'
+        script += f'[ -x {u} ] || sh /src/dm/third_party/ooz/build.sh {u} g++; export DM_OODLE_OOZ={u}; '
+    script += (f'PEANUTS_PYTHON=/opt/peanuts-env/bin/python /src/peanuts/scripts/peanuts-build.sh {args} '
               f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)} -- --out {q(cout)}"
               + (f' -j {jobs} -J {jobs}' if jobs else '') + ''.join(' ' + q(a) for a in pack_args))
     envs = []
@@ -245,16 +251,24 @@ def _builder_table(name):
     return {}
 
 
-def pc_buildable(tid):
-    """Whether this device can make the game's pack (BUILDER.md, "Games the builder refuses"): a game whose shaders are in Unreal archives only when the
-    builder decodes them itself on Linux (its PC_DECODE list), and not the games it refuses (PC_REFUSE). A game that compiles shaders at run time is
-    buildable: Prepare boots it to capture them (capture_glslc)"""
+def _shader_map(tid):
     from .paths import REPO
     f = REPO / 'dm/games' / tid.upper() / 'shader_map.tsv'
-    if not f.is_file() or tid.upper() in _builder_table('PC_REFUSE'):
-        return False
-    text = f.read_text(encoding='utf-8', errors='replace')
-    return '/ue_shaders/' not in text or tid.upper() in _builder_table('PC_DECODE')
+    return f.read_text(encoding='utf-8', errors='replace') if f.is_file() else None
+
+
+def ue_own_decoder(tid):
+    """Whether the game's shaders are in Unreal archives the builder does not decode by itself (not in its PC_DECODE list): Prepare gives it the
+    open-source Oodle worker (DM_OODLE_OOZ), with which it decodes them as it does for the PC_DECODE games"""
+    text = _shader_map(tid)
+    return bool(text) and '/ue_shaders/' in text and tid.upper() not in _builder_table('PC_DECODE')
+
+
+def pc_buildable(tid):
+    """Whether this device can make the game's pack: every game with a profile (shader_map.tsv) but the ones the builder refuses (PC_REFUSE). Unreal
+    games outside the builder's PC_DECODE list get the Oodle worker (ue_own_decoder); a game that compiles shaders at run time is booted to capture
+    them (capture_glslc)"""
+    return _shader_map(tid) is not None and tid.upper() not in _builder_table('PC_REFUSE')
 
 
 def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=True, jobs=None):
