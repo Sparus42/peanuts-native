@@ -70,8 +70,10 @@ ApplicationWindow {
                         id: actions
                         spacing: theme.pad / 2
                         KeyNavigation.down: grid
+                        PButton { id: bSetup; text: "Setup"; onActivated: stack.push(setupPage)
+                                  KeyNavigation.right: bUpdate; KeyNavigation.down: grid }
                         PButton { id: bUpdate; text: "Update Peanuts"; onActivated: { backend.updatePeanuts(); stack.push(taskPage) }
-                                  KeyNavigation.right: bSync; KeyNavigation.down: grid }
+                                  KeyNavigation.left: bSetup; KeyNavigation.right: bSync; KeyNavigation.down: grid }
                         PButton { id: bSync; text: "Sync Steam"; onActivated: { backend.syncSteam(); stack.push(taskPage) }
                                   KeyNavigation.left: bUpdate; KeyNavigation.right: bRestart; KeyNavigation.down: grid }
                         PButton { id: bRestart; text: "Restart Steam"; onActivated: backend.restartSteam()
@@ -94,7 +96,8 @@ ApplicationWindow {
                     keyNavigationWraps: false
                     Keys.onReturnPressed: if (currentIndex >= 0) stack.push(gamePage, { game: backend.games[currentIndex] })
                     Keys.onUpPressed: (event) => {
-                        if (currentIndex < Math.floor(width / cellWidth)) bUpdate.forceActiveFocus()
+                        if (count === 0) { bSetup.forceActiveFocus(); return }
+                        if (currentIndex < Math.floor(width / cellWidth)) bSetup.forceActiveFocus()
                         else moveCurrentIndexUp()
                     }
                     Keys.onEscapePressed: bQuit.forceActiveFocus()
@@ -144,7 +147,10 @@ ApplicationWindow {
                         width: parent.width * 0.7
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: "No games found. Put .nup files (or a game's NSP files) in ~/Games/Switch."
+                        text: backend.setup.game_dirs && backend.setup.game_dirs.length
+                              ? "No games found in " + backend.setup.game_dirs.map(function (f) { return f.path }).join(", ")
+                                + ".\nPut your games there (.nsp, .xci or .nup files, a folder per game is fine), or add the folder they are in under Setup."
+                              : "No game folder yet: add the folder with your games under Setup."
                         color: theme.dim; font.pixelSize: theme.font
                     }
                 }
@@ -156,7 +162,201 @@ ApplicationWindow {
                     elide: Text.ElideRight
                 }
             }
-            Component.onCompleted: grid.forceActiveFocus()
+            Component.onCompleted: {
+                grid.forceActiveFocus()
+                // a first start (or one that still lacks something a game needs) opens Setup
+                if (backend.setup.missing && backend.setup.missing.length) Qt.callLater(function () { stack.push(setupPage) })
+            }
+        }
+    }
+
+    // ---- Setup: each row is a step; A does it ----
+    Component {
+        id: setupPage
+        FocusScope {
+            focus: true
+            property var st: backend.setup
+            function yes(b) { return b ? "good" : "warn" }
+            property var rows: [
+                { id: "folders", title: "1. Game folders",
+                  status: st.game_dirs.length ? st.game_dirs.map(function (f) { return f.path + (f.exists ? "" : " (missing)") }).join("\n") + "\n" + st.games + " games found" : "None yet",
+                  tone: st.games > 0 ? "good" : "warn",
+                  help: "Where your games are: .nsp, .xci or .nup files, also in a folder per game. They are only read." },
+                { id: "keys", title: "2. Your prod.keys",
+                  status: st.keys ? "Added" + (st.keys_source ? " from " + st.keys_source : "") : "Not added yet",
+                  tone: yes(st.keys),
+                  help: "The keys dumped from your own Switch. Needed to read games and firmware. Copied into Peanuts' data folder." },
+                { id: "firmware", title: "3. Firmware fonts (recommended)",
+                  status: st.fonts ? "Added" + (st.firmware_source ? " from " + st.firmware_source : "") : "Not added: games use a Latin-only font",
+                  tone: yes(st.fonts),
+                  help: "Choose your Switch firmware (its folder of .nca files, or its .zip): the system fonts are read from it. A folder that already has standard.ttf works too." },
+                { id: "host", title: "4. Build Peanuts",
+                  status: st.host ? "Built: " + st.host + (st.host !== st.checkout ? " (this version is " + st.checkout + ": build again or Update Peanuts)" : "")
+                                  : (st.podman ? "Not built yet (takes a few minutes the first time)" : "podman is missing: it is needed to build"),
+                  tone: st.host ? "good" : (st.podman ? "warn" : "bad"),
+                  help: "Builds the program that runs games, in a container (downloads Fedora packages the first time)." },
+                { id: "lepton", title: "5. Lepton (optional)",
+                  status: st.lepton ? "Found: " + st.lepton + (st.lepton_packs ? "  ·  " + st.lepton_packs + " packs to import" : "")
+                                    : (st.lepton_setting === "off" ? "Not used" : "Not found"),
+                  tone: st.lepton ? "good" : "dim",
+                  help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." },
+                { id: "steam", title: "6. Steam entries",
+                  status: st.steam ? "Adds a Steam entry for each ready game and for this manager, then restart Steam to see them" : "No Steam user found",
+                  tone: st.steam ? "dim" : "bad",
+                  help: "Play from Steam in Game Mode. Steam reads its entries when it starts." },
+                { id: "restart", title: "7. Restart Steam", status: "Steam shows new entries after it restarts (in Game Mode: about 20 seconds)", tone: "dim",
+                  help: "" },
+                { id: "done", title: "Done", status: st.missing.length ? "Still needed: " + st.missing.join(", ") : "Ready: prepare your games in the library",
+                  tone: st.missing.length ? "warn" : "good", help: "" }
+            ]
+            function act(id) {
+                if (id === "folders") stack.push(gameDirsPage)
+                else if (id === "keys") stack.push(browsePage, { purpose: "keys", mode: "file", title: "Choose your prod.keys",
+                                                                 path: st.keys_source ? backend.parentDir(st.keys_source) : "" })
+                else if (id === "firmware") stack.push(browsePage, { purpose: "firmware", mode: "any", title: "Choose your firmware (folder or .zip)",
+                                                                     path: st.firmware_source ? backend.parentDir(st.firmware_source) : "" })
+                else if (id === "host") { if (st.podman) { backend.buildHost(); stack.push(taskPage) } }
+                else if (id === "lepton") stack.push(leptonPage)
+                else if (id === "steam") { backend.syncSteam(); stack.push(taskPage) }
+                else if (id === "restart") backend.restartSteam()
+                else if (id === "done") stack.pop()
+            }
+            Keys.onEscapePressed: stack.pop()
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.6
+                Label { text: "Setup"; color: theme.accent; font.pixelSize: theme.font * 1.6; font.bold: true }
+                Label { text: "Steps 1, 2 and 4 are needed; the rest is optional. A: choose   B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+                ListView {
+                    id: rowsView
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    focus: true; clip: true
+                    spacing: theme.pad * 0.4
+                    model: rows
+                    keyNavigationWraps: false
+                    // the rows are made again when the setup changes: stay on the same one
+                    property int keep: 0
+                    onModelChanged: currentIndex = Math.min(keep, rows.length - 1)
+                    Keys.onReturnPressed: { keep = currentIndex; act(rows[currentIndex].id) }
+                    highlightMoveDuration: 80
+                    delegate: Rectangle {
+                        width: rowsView.width
+                        height: col.implicitHeight + theme.pad
+                        radius: theme.pad / 2
+                        property bool current: ListView.isCurrentItem && rowsView.activeFocus
+                        color: current ? theme.cardHi : theme.card
+                        border.width: current ? 3 : 0; border.color: theme.accent
+                        ColumnLayout {
+                            id: col
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: theme.pad * 0.7
+                            spacing: 2
+                            Label { text: modelData.title; color: theme.text; font.pixelSize: theme.font * 0.95; font.bold: true }
+                            Label { Layout.fillWidth: true; text: modelData.status; wrapMode: Text.WrapAnywhere; font.pixelSize: theme.font * 0.75
+                                    color: modelData.tone === "good" ? theme.good : modelData.tone === "bad" ? theme.bad : modelData.tone === "warn" ? theme.warn : theme.dim }
+                            Label { Layout.fillWidth: true; visible: modelData.help !== "" && current; text: modelData.help; wrapMode: Text.WordWrap
+                                    color: theme.dim; font.pixelSize: theme.font * 0.7 }
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: { rowsView.currentIndex = index; rowsView.forceActiveFocus() }
+                                    onDoubleClicked: act(modelData.id) }
+                    }
+                }
+                Label { Layout.fillWidth: true; text: backend.message; color: theme.dim; font.pixelSize: theme.font * 0.75; elide: Text.ElideRight }
+            }
+        }
+    }
+
+    // ---- the game folders ----
+    Component {
+        id: gameDirsPage
+        FocusScope {
+            focus: true
+            property var items: backend.setup.game_dirs.map(function (f) { return { name: f.path + (f.exists ? "" : "  (missing)"), path: f.path, kind: "folder" } })
+                                .concat([{ name: "Add a folder…", path: "", kind: "add" }, { name: "Back", path: "", kind: "back" }])
+            function act(it) {
+                if (it.kind === "folder") backend.removeGameDir(it.path)
+                else if (it.kind === "add") stack.push(browsePage, { purpose: "gamedir", mode: "dir", title: "Choose a folder with your games", path: "" })
+                else stack.pop()
+            }
+            Keys.onEscapePressed: stack.pop()
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.6
+                Label { text: "Game folders"; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true }
+                Label { text: "A on a folder removes it from the list (its files stay).   B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+                PList { id: dirList; Layout.fillWidth: true; Layout.fillHeight: true; focus: true; keepIndex: true; model: items; onPicked: (it) => act(it) }
+            }
+        }
+    }
+
+    // ---- Lepton (optional) ----
+    Component {
+        id: leptonPage
+        FocusScope {
+            focus: true
+            property var st: backend.setup
+            property var items: (st.lepton ? [{ name: "Import its keys, fonts and packs", kind: "import" }] : [])
+                .concat([{ name: "Find it under Steam" + (st.lepton_setting === "" ? "  (chosen)" : ""), kind: "auto" },
+                         { name: "Choose its folder…", kind: "choose" },
+                         { name: "Don't use Lepton" + (st.lepton_setting === "off" ? "  (chosen)" : ""), kind: "off" },
+                         { name: "Back", kind: "back" }])
+            function act(it) {
+                if (it.kind === "import") { backend.importLepton(); stack.replace(taskPage) }
+                else if (it.kind === "auto") backend.setLepton("")
+                else if (it.kind === "off") backend.setLepton("off")
+                else if (it.kind === "choose") stack.push(browsePage, { purpose: "lepton", mode: "dir", title: "Choose the Lepton prefix (the folder with external/ and internal/)", path: "" })
+                else stack.pop()
+            }
+            Keys.onEscapePressed: stack.pop()
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.6
+                Label { text: "Lepton"; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.8
+                        text: (st.lepton ? "Found: " + st.lepton : (st.lepton_setting === "off" ? "Lepton is not used." : "The Peanuts Android app's data was not found under Steam."))
+                              + "\nPeanuts never writes there. Packs Linux cannot build yet (Fire Emblem: Three Houses) can only come from there." }
+                PList { Layout.fillWidth: true; Layout.fillHeight: true; focus: true; keepIndex: true; model: items; onPicked: (it) => act(it) }
+            }
+        }
+    }
+
+    // ---- choosing a file or folder with the controller ----
+    Component {
+        id: browsePage
+        FocusScope {
+            focus: true
+            property string purpose
+            property string mode      // file | dir | any (a folder or a .zip)
+            property string title
+            property string path      // '' = the places
+            property string error
+            property var items: path === "" ? backend.places() : backend.listDir(path, mode)
+            function up() {
+                error = ""
+                if (path === "") stack.pop()
+                else path = backend.parentDir(path)
+            }
+            function act(it) {
+                error = ""
+                if (it.kind === "place" || it.kind === "dir") { path = it.path; list.currentIndex = 0 }
+                else if (it.kind === "use" || it.kind === "file") {
+                    var r = backend.choose(purpose, it.path)
+                    if (r === "") stack.pop()
+                    else if (r === "task") stack.replace(taskPage)
+                    else error = r
+                }
+            }
+            Keys.onEscapePressed: up()
+            Keys.onPressed: (event) => { if (event.key === Qt.Key_Y) { error = ""; path = ""; event.accepted = true } }
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.5
+                Label { text: title; color: theme.accent; font.pixelSize: theme.font * 1.3; font.bold: true }
+                Label { Layout.fillWidth: true; text: path === "" ? "Places" : path; color: theme.text; font.pixelSize: theme.font * 0.8; elide: Text.ElideLeft }
+                PList { id: list; Layout.fillWidth: true; Layout.fillHeight: true; focus: true; model: items; onPicked: (it) => act(it) }
+                Label { Layout.fillWidth: true; visible: error !== ""; text: error; color: theme.bad; font.pixelSize: theme.font * 0.8; wrapMode: Text.WordWrap }
+                Label { text: "A: open or choose   B: folder above   Y: places"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+            }
         }
     }
 

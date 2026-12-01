@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 REPO = HERE.parents[2]
 
-from peanuts_linux import host, library, nupinfo, pack, paths, run, steam, lepton as leptonmod  # noqa: E402
+from peanuts_linux import host, library, nupinfo, pack, paths, prepare, run, setup, steam, lepton as leptonmod  # noqa: E402
 
 TID = '010028600EBDA000'   # a profile the repository has (Super Mario 3D World + Bowser's Fury)
 
@@ -179,6 +179,71 @@ class TestRun(Fixture):
         self.assertEqual((Path(env['DM_SAVE']) / 'GameData.bin').read_bytes(), b'newer')
 
 
+class TestSetup(Fixture):
+    """What a player without Lepton chooses, and Lepton as an optional source"""
+
+    def test_keys(self):
+        bad = self.root / 'title.keys'
+        bad.write_text('0100 = 00\n')
+        with self.assertRaises(setup.SetupError):
+            setup.import_keys(self.settings, self.dirs, bad)
+        good = self.root / 'mine.keys'
+        good.write_text('header_key = 00\nkey_area_key_application_00 = 11\n')
+        setup.import_keys(self.settings, self.dirs, good)
+        self.assertEqual(self.dirs.prod_keys.read_text(), good.read_text())
+        self.assertEqual(oct(self.dirs.prod_keys.stat().st_mode & 0o777), '0o600')
+        self.assertEqual(paths.Settings(self.settings.path)['keys_source'], str(good.resolve()))
+
+    def test_game_dirs(self):
+        other = self.root / 'SD/switch'
+        other.mkdir(parents=True)
+        setup.add_game_dir(self.settings, other)
+        setup.add_game_dir(self.settings, other)   # once only
+        self.assertEqual(self.settings['game_dirs'], [str(self.games), str(other.resolve())])
+        with self.assertRaises(setup.SetupError):
+            setup.add_game_dir(self.settings, self.root / 'nope')
+        setup.remove_game_dir(self.settings, self.games)
+        self.assertEqual(paths.Settings(self.settings.path)['game_dirs'], [str(other.resolve())])
+
+    def test_font_folder(self):
+        fonts = self.root / 'myfonts'
+        fonts.mkdir()
+        (fonts / 'standard.ttf').write_bytes(b'std')
+        (fonts / 'nintendo_ext.ttf').write_bytes(b'ext')
+        (fonts / 'readme.txt').write_text('x')
+        setup.import_firmware(self.settings, self.dirs, fonts)
+        self.assertEqual(self.dirs.fonts, self.dirs.root / 'firmware/fonts')
+        self.assertEqual(sorted(p.name for p in self.dirs.fonts.iterdir()), ['nintendo_ext.ttf', 'standard.ttf'])
+
+    def test_firmware_needs_keys(self):
+        fw = self.root / 'firmware'
+        fw.mkdir()
+        with self.assertRaisesRegex(setup.SetupError, 'prod.keys'):
+            setup.import_firmware(self.settings, self.dirs, fw)
+
+    def test_old_fonts_folder(self):
+        (self.dirs.root / 'fonts').mkdir(parents=True)
+        (self.dirs.root / 'fonts/standard.ttf').write_bytes(b'old')
+        self.assertEqual(self.dirs.fonts, self.dirs.root / 'fonts')
+
+    def test_without_lepton(self):
+        self.settings['lepton_prefix'] = 'off'
+        self.assertIsNone(leptonmod.find('off'))
+        st = setup.status(self.settings, self.dirs, None)
+        self.assertEqual(st['missing'], ['keys', 'host'])
+        self.assertEqual(st['games'], 1)
+        g = library.scan(self.settings, self.dirs, None)[TID]
+        self.assertEqual(g.state, library.NEEDS_PACK)
+        with self.assertRaises(prepare.PrepareError):
+            prepare.adopt(TID, self.dirs, None)
+
+    def test_import_lepton(self):
+        n = setup.import_lepton(self.settings, self.dirs, self.lepton, log=lambda m: None)
+        self.assertEqual(n, 1)
+        self.assertTrue(self.dirs.prod_keys.is_file() and (self.dirs.fonts / 'standard.ttf').is_file())
+        self.assertEqual(setup.status(self.settings, self.dirs, self.lepton)['missing'], ['host'])
+
+
 class TestSteam(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -219,11 +284,36 @@ class TestSteam(unittest.TestCase):
         top0 = steam.parse(before)[0]
         self.assertEqual(steam.serialize(top[0][2][0][2]), steam.serialize(top0[0][2][0][2]))
 
+    def test_persona_name(self):
+        root = self.cfg / 'Steam'
+        (root / 'config').mkdir(parents=True)
+        (root / 'userdata/202284429/config').mkdir(parents=True)
+        (root / 'config/loginusers.vdf').write_text('"users"\n{\n\t"76561198162550157"\n\t{\n\t\t"AccountName"\t\t"login"\n'
+                                                     '\t\t"PersonaName"\t\t"Kévin the Peanut Lover 2026!!"\n\t\t"MostRecent"\t\t"1"\n\t}\n}\n')
+        from unittest import mock
+        with mock.patch.object(leptonmod, 'steam_root', return_value=root):
+            self.assertEqual(steam.persona_name(root / 'userdata/202284429/config'), 'Kévin the Peanut Lover 2026!!')
+            self.assertEqual(steam.persona_name(root / 'userdata/5/config'), '')
+            s = {'nickname': '', 'steam_user': '202284429'}
+            self.assertEqual(run.nickname(s), 'Kévin the Peanut Lover 2026!!'[:31])   # 32 bytes: é is two
+            self.assertEqual(run.nickname({'nickname': 'Kev', 'steam_user': ''}), 'Kev')
+        self.assertEqual(steam.persona_name(None), '')
+
+    def test_unknown_games_stay(self):
+        """A sync from a library that lacks a game (a memory card out, a new data folder) keeps its entry; a game turned off goes"""
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')], manager=False)
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [], manager=False, remove=set()), [])
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [], manager=False, remove={'010055D009F78000'}), ['removed FE'])
+        self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
+
     def test_hand_made_replaced(self):
         legacy = steam.new_entry(steam.appid_for('"/home/x/launch-smb.sh"', 'Peanuts: Super Mario 3D World'), 'Peanuts: Super Mario 3D World',
                                  '"/home/x/launch-smb.sh"', '"/home/x/"', '', '')
         (self.cfg / 'shortcuts.vdf').write_bytes(steam.serialize([(steam.T_MAP, b'shortcuts', [(steam.T_MAP, b'0', legacy)])]))
-        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
+        # by default another tool's shortcut stays as it is
+        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False, dry_run=True)
+        self.assertEqual(ch, ['added Mario'])
+        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False, replace_legacy=True)
         self.assertEqual(ch, ['removed the hand-made Peanuts: Super Mario 3D World', 'added Mario'])
         self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
 

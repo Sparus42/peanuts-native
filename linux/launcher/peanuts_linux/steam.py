@@ -161,6 +161,47 @@ def user_config(user=''):
     return best[1] if best else None
 
 
+STEAMID64_BASE = 76561197960265728
+
+
+def parse_text_vdf(text):
+    """Steam's text key-values (loginusers.vdf, ...) as nested dicts; escapes kept as they are"""
+    toks = re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', text)
+    root, stack, key = {}, [], None
+    cur = root
+    for q, brace in toks:
+        if brace == '{':
+            d = {}
+            cur[key if key is not None else ''] = d
+            stack.append(cur)
+            cur, key = d, None
+        elif brace == '}':
+            cur = stack.pop() if stack else root
+            key = None
+        elif key is None:
+            key = q
+        else:
+            cur[key] = q
+            key = None
+    return root
+
+
+def persona_name(config):
+    """The Steam name (PersonaName in config/loginusers.vdf) of the user whose userdata/<id>/config this is, or ''"""
+    if config is None:
+        return ''
+    root = leptonmod.steam_root()
+    try:
+        uid = int(Path(config).parent.name)
+        users = parse_text_vdf((root / 'config/loginusers.vdf').read_text(encoding='utf-8', errors='replace'))
+    except (TypeError, ValueError, OSError):
+        return ''
+    for k, v in users.get('users', {}).items():
+        if isinstance(v, dict) and k.isdigit() and int(k) - STEAMID64_BASE == uid:
+            return v.get('PersonaName', '') or ''
+    return ''
+
+
 def backup(path):
     path = Path(path)
     if not path.is_file():
@@ -189,9 +230,11 @@ class Wanted:
         self.tid, self.name, self.art = tid.upper(), name, art or {}
 
 
-def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=True, manager_art=None):
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=False, manager_art=None, remove=None):
     """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
-    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy). Returns a list of what changed ('added X', 'updated X', 'removed X')"""
+    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy; off by default: only the very first install had them). remove: the title IDs whose entries go when they are not wanted (the games turned off in Steam); an entry of a game this library does not have
+    ready (a memory card that is out, a game not prepared in this data folder) stays. None: every entry that is not wanted goes.
+    Returns a list of what changed ('added X', 'updated X', 'removed X')"""
     config = Path(config)
     path = config / 'shortcuts.vdf'
     top = load(path)
@@ -224,8 +267,11 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         if tid is None:
             keep.append((t, k, e))
             continue
-        if tid not in want or tid in seen:
+        if tid in seen or (tid not in want and (remove is None or tid in remove)):
             changes.append(f'removed {get(e, "AppName")}')
+            continue
+        if tid not in want:
+            keep.append((t, k, e))
             continue
         seen.add(tid)
         w = want[tid]

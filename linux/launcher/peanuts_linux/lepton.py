@@ -1,4 +1,5 @@
-"""The Peanuts Android app's data under Lepton (Steam's compatdata for the Lepton Android container), read only.
+"""The Peanuts Android app's data under Lepton (Steam's compatdata for the Lepton Android container), read only. Lepton is optional: a player who has the
+Android app there can import its keys, fonts, packs and saves from it; everything else comes from what the player chooses in Setup (setup.py).
 
 Under a Lepton prefix the app's external files are external/Android/data/<package>/files (packs/<title ID>, saves/<title ID>) and its internal files
 internal/<package>/files (keys/prod.keys, firmware/fonts, icons/<title ID>.png). Nothing here ever writes there."""
@@ -62,8 +63,14 @@ def steam_root():
     return None
 
 
+OFF = 'off'
+
+
 def find(prefix=''):
-    """The Lepton prefix that holds the Peanuts app's data: the settings' own, else the one under Steam's compatdata with the newest packs folder"""
+    """The Lepton prefix that holds the Peanuts app's data: the settings' own, else the one under Steam's compatdata with the newest packs folder.
+    None when there is none, or when the settings turned Lepton off ('off')"""
+    if prefix == OFF:
+        return None
     cands = []
     if prefix:
         cands.append(Path(os.path.expanduser(prefix)))

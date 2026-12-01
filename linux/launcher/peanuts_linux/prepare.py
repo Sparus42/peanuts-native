@@ -2,6 +2,7 @@
 import fcntl
 import os
 import re
+import shlex
 import shutil
 
 from . import pack as packmod
@@ -15,7 +16,7 @@ def adopt(tid, dirs, lepton, log=print):
     """Copies Lepton's pack of tid into the data folder's packs/<tid> (a pack there is replaced only once the copy is whole). Returns the Pack"""
     tid = tid.upper()
     if lepton is None:
-        raise PrepareError('Lepton\'s Peanuts data was not found')
+        raise PrepareError('this game cannot be built on Linux yet, and no Peanuts Android app data was found under Lepton to copy its pack from')
     src = lepton.pack(tid)
     if packmod.find(src) is None:
         raise PrepareError(f'Lepton has no usable pack for {tid} ({src})')
@@ -61,18 +62,27 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     from . import host as hostmod
     from .paths import REPO
     tid = game.title_id
-    if not (dirs.keys / 'prod.keys').is_file():
-        raise PrepareError('no prod.keys: run setup (it copies them from Lepton) or put them in ' + str(dirs.keys))
+    if not dirs.prod_keys.is_file():
+        raise PrepareError('no prod.keys: add your keys in Setup (or `peanuts setup --keys <prod.keys>`)')
     inputs = _inputs(game, settings)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')
     podman, img = hostmod.ensure_image(log)
     mounts, mapped = [], []
     roots = {}
+    work = dirs.work / f'{tid}-work'
+    out = work / 'android-pack'
+    work.mkdir(parents=True, exist_ok=True)
     for p in inputs:
         p = Path(p).resolve()
         if dirs.root.resolve() in p.parents:
             mapped.append('/data/' + str(p.relative_to(dirs.root.resolve())))
+            continue
+        if p.suffix.lower() == '.nup':
+            # the packer keeps its NRO work beside the .nup (<folder>/<title ID>-work): the .nup alone, read only, in a folder of the container whose
+            # <title ID>-work is this data folder's, so the game folder is never written to
+            mounts += ['-v', f'{p}:/nupin/{p.name}:ro', '-v', f'{work}:/nupin/{tid.upper()}-work']
+            mapped.append(f'/nupin/{p.name}')
             continue
         parent = p.parent
         if parent not in roots:
@@ -81,13 +91,11 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
         mapped.append(f'{roots[parent]}/{p.name}')
     name = folder_name(game.name) or tid
     (dirs.games / name).mkdir(parents=True, exist_ok=True)
-    work = dirs.work / f'{tid}-work'
-    out = work / 'android-pack'
-    work.mkdir(parents=True, exist_ok=True)
-    args = ' '.join(f"'{a}'" for a in mapped)
+    q = shlex.quote
+    args = ' '.join(q(a) for a in mapped)
     script = ('set -e; git config --global --add safe.directory /src; '
               f'PEANUTS_PYTHON=/opt/peanuts-env/bin/python /src/peanuts/scripts/peanuts-build.sh {args} '
-              f"--keys /data/keys/prod.keys --nup '/data/games/{name}' -- --out '/data/work/{tid}-work/android-pack'"
+              f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)} -- --out {q(f'/data/work/{tid}-work/android-pack')}"
               + (f' -j {jobs} -J {jobs}' if jobs else ''))
     hostmod._run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-e', f'J={jobs or 8}', '-v', f'{REPO}:/src', '-v', f'{dirs.root}:/data', *mounts,
                   img, 'bash', '-c', script], log)
