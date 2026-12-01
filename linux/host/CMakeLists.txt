@@ -70,7 +70,7 @@ file(GLOB HOST_ALL_C CONFIGURE_DEPENDS ${HOST}/*.c)
 list(REMOVE_ITEM HOST_ALL_C ${HOST}/hle_movie_avc.c)   # VideoToolbox: linux/host/linux_stub.c answers its entry points
 list(APPEND HOST_C ${HOST_ALL_C} ${HOST}/plat/front_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/linux_stub.c)
 if(NXHOST_SDL)   # input_android.c is the Android launcher's input path, which input_sdl.c drives (its phone-sensor and AMediaCodec parts are Android only)
-  list(APPEND HOST_C ${HOST}/linux/input_sdl.c ${HOST}/android/input_android.c ${HOST}/android/input_map.c)
+  list(APPEND HOST_C ${HOST}/linux/input_sdl.c ${HOST}/android/input_android.c ${HOST}/android/input_map.c ${HOST}/linux/sleep_logind.c)   # sleep_logind.c: pause for a system suspend (nxhost_lifecycle)
 endif()
 if(NXHOST_FFMPEG)
   list(APPEND HOST_C ${HOST}/linux/av_ffmpeg.c)
