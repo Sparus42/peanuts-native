@@ -70,10 +70,19 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     podman, img = hostmod.ensure_image(log)
     mounts, mapped = [], []
     roots = {}
+    work = dirs.work / f'{tid}-work'
+    out = work / 'android-pack'
+    work.mkdir(parents=True, exist_ok=True)
     for p in inputs:
         p = Path(p).resolve()
         if dirs.root.resolve() in p.parents:
             mapped.append('/data/' + str(p.relative_to(dirs.root.resolve())))
+            continue
+        if p.suffix.lower() == '.nup':
+            # the packer keeps its NRO work beside the .nup (<folder>/<title ID>-work): the .nup alone, read only, in a folder of the container whose
+            # <title ID>-work is this data folder's, so the game folder is never written to
+            mounts += ['-v', f'{p}:/nupin/{p.name}:ro', '-v', f'{work}:/nupin/{tid.upper()}-work']
+            mapped.append(f'/nupin/{p.name}')
             continue
         parent = p.parent
         if parent not in roots:
@@ -82,9 +91,6 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
         mapped.append(f'{roots[parent]}/{p.name}')
     name = folder_name(game.name) or tid
     (dirs.games / name).mkdir(parents=True, exist_ok=True)
-    work = dirs.work / f'{tid}-work'
-    out = work / 'android-pack'
-    work.mkdir(parents=True, exist_ok=True)
     q = shlex.quote
     args = ' '.join(q(a) for a in mapped)
     script = ('set -e; git config --global --add safe.directory /src; '
