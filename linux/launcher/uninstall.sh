@@ -37,6 +37,19 @@ fi
 here=$PEANUTS_UNINSTALL_FROM
 trap 'rm -rf "$PEANUTS_UNINSTALL_COPY"' EXIT
 
+# without --yes, what the flags did not settle is asked
+size() { du -sch "$@" 2>/dev/null | tail -1 | cut -f1; }
+if [ -z "$yes" ]; then
+    if [ -z "$delete_saves" ] && [ -d "$data/saves" ]; then
+        read -r -p "Keep your saves ($(size "$data/saves"), in $data/saves)? [Y/n] " ans
+        case "$ans" in n|N|no|NO) delete_saves=1 ;; esac
+    fi
+    if [ -z "$keep_packs" ] && [ -d "$data/packs" ]; then
+        read -r -p "Keep your packs and imported game files ($(size "$data/packs" "$data/games")), so a reinstall needs no Prepare? [y/N] " ans
+        case "$ans" in y|Y|yes|YES) keep_packs=1 ;; esac
+    fi
+fi
+
 echo "This removes Peanuts Native for ${USER:-$(id -un)}:"
 echo "  - its Steam entries (each game's and Peanuts Native's; other shortcuts stay, shortcuts.vdf is backed up)"
 echo "  - $HOME/.local/bin/peanuts, its desktop entry, and $(dirname "$config")"

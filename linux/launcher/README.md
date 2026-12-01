@@ -47,7 +47,7 @@ checkout is the manager's own, so commits made in it are replaced, while changed
 ## Uninstall
 
 ```
-~/.local/share/peanuts/src/linux/launcher/uninstall.sh   # asks first; --yes skips the question
+~/.local/share/peanuts/src/linux/launcher/uninstall.sh   # asks whether to keep saves and packs, then to go ahead; --yes skips the questions
 peanuts steam restart                                    # (or restart Steam) to see the entries gone
 ```
 
