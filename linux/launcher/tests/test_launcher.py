@@ -284,6 +284,21 @@ class TestSteam(unittest.TestCase):
         top0 = steam.parse(before)[0]
         self.assertEqual(steam.serialize(top[0][2][0][2]), steam.serialize(top0[0][2][0][2]))
 
+    def test_persona_name(self):
+        root = self.cfg / 'Steam'
+        (root / 'config').mkdir(parents=True)
+        (root / 'userdata/202284429/config').mkdir(parents=True)
+        (root / 'config/loginusers.vdf').write_text('"users"\n{\n\t"76561198162550157"\n\t{\n\t\t"AccountName"\t\t"login"\n'
+                                                     '\t\t"PersonaName"\t\t"Kévin the Peanut Lover 2026!!"\n\t\t"MostRecent"\t\t"1"\n\t}\n}\n')
+        from unittest import mock
+        with mock.patch.object(leptonmod, 'steam_root', return_value=root):
+            self.assertEqual(steam.persona_name(root / 'userdata/202284429/config'), 'Kévin the Peanut Lover 2026!!')
+            self.assertEqual(steam.persona_name(root / 'userdata/5/config'), '')
+            s = {'nickname': '', 'steam_user': '202284429'}
+            self.assertEqual(run.nickname(s), 'Kévin the Peanut Lover 2026!!'[:31])   # 32 bytes: é is two
+            self.assertEqual(run.nickname({'nickname': 'Kev', 'steam_user': ''}), 'Kev')
+        self.assertEqual(steam.persona_name(None), '')
+
     def test_unknown_games_stay(self):
         """A sync from a library that lacks a game (a memory card out, a new data folder) keeps its entry; a game turned off goes"""
         steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')], manager=False)

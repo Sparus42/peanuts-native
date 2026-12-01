@@ -161,6 +161,47 @@ def user_config(user=''):
     return best[1] if best else None
 
 
+STEAMID64_BASE = 76561197960265728
+
+
+def parse_text_vdf(text):
+    """Steam's text key-values (loginusers.vdf, ...) as nested dicts; escapes kept as they are"""
+    toks = re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', text)
+    root, stack, key = {}, [], None
+    cur = root
+    for q, brace in toks:
+        if brace == '{':
+            d = {}
+            cur[key if key is not None else ''] = d
+            stack.append(cur)
+            cur, key = d, None
+        elif brace == '}':
+            cur = stack.pop() if stack else root
+            key = None
+        elif key is None:
+            key = q
+        else:
+            cur[key] = q
+            key = None
+    return root
+
+
+def persona_name(config):
+    """The Steam name (PersonaName in config/loginusers.vdf) of the user whose userdata/<id>/config this is, or ''"""
+    if config is None:
+        return ''
+    root = leptonmod.steam_root()
+    try:
+        uid = int(Path(config).parent.name)
+        users = parse_text_vdf((root / 'config/loginusers.vdf').read_text(encoding='utf-8', errors='replace'))
+    except (TypeError, ValueError, OSError):
+        return ''
+    for k, v in users.get('users', {}).items():
+        if isinstance(v, dict) and k.isdigit() and int(k) - STEAMID64_BASE == uid:
+            return v.get('PersonaName', '') or ''
+    return ''
+
+
 def backup(path):
     path = Path(path)
     if not path.is_file():

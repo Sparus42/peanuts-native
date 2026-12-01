@@ -64,7 +64,8 @@ checkout is the manager's own, so commits made in it are replaced, while changed
 
 As the Android launcher's `GameActivity`: `DM_ROMFS` (the game's `.nup` with the package `pack.tsv` names), `DM_AOC_DIR` (a link `<n>.nup` per add-on, to the
 file that holds it), `DM_SAVE`, `DM_TEMP`, `DM_ROOT`, `DM_CTL`, `DM_FONT_DIR` (the firmware fonts), and `DM_PROFILE_PATH`, `DM_PROFILE_SEED`, `DM_PROFILE_PAIRS`,
-`DM_PROFILE_PROGRAMS` for the generic host. A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
+`DM_PROFILE_PROGRAMS` for the generic host, and `DM_NICK`, the user name games see: `nickname` in `settings.json`, else the Steam user's name (from
+Steam's `config/loginusers.vdf`), at most 32 bytes. A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
 
 When Lepton is used (Setup), the first start of a game copies its save from Lepton when Lepton has one; Lepton's own folder is never written to, and a save the
 manager already has is never replaced. `PN_COMPANION_DIR` is the data folder's `companions/`.

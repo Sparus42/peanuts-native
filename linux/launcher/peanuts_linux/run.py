@@ -40,6 +40,15 @@ def setup_files(dirs, lepton, log=print):
     return lepton_files(dirs, lepton, log)
 
 
+def nickname(settings):
+    """The user name games see: the settings' own, else the Steam user's (PersonaName), cut to the console's 32 bytes on a character's edge"""
+    from . import steam
+    n = settings.get('nickname', '') or steam.persona_name(steam.user_config(settings.get('steam_user', '')))
+    n = ''.join(c for c in n if c.isprintable()).strip()
+    b = n.encode('utf-8')[:32]
+    return b.decode('utf-8', errors='ignore')
+
+
 def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
     """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made"""
     p = game.pack
@@ -63,6 +72,9 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
         env['DM_FONT_DIR'] = str(dirs.fonts)
     else:
         problems.append('no firmware fonts (Setup reads them from your firmware): the host uses the system font, Latin only')
+    nick = nickname(settings)
+    if nick:
+        env['DM_NICK'] = nick
     env['PN_COMPANION_DIR'] = str(dirs.companions)   # where companion.install puts them (the host's default is only right for the default data folder)
     env.update(hostmod.profile_files(host_dir, game.title_id))
     env['DM_BUILD_COMMIT'] = host_dir.name
