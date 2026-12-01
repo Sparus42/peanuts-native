@@ -124,7 +124,7 @@ Please don't report Linux problems to the upstream Peanuts Native project: this 
 
 It asks before doing anything (`--yes` skips the question). It removes the Peanuts Steam entries and their artwork (your other shortcuts stay), the `peanuts`
 command, the desktop entry, the settings, the build container images and everything in `~/.local/share/peanuts` **except your saves**. Saves stay in
-`~/.local/share/peanuts/saves`, and a later install picks them up again. Add `--delete-saves` to remove them too, or `--keep-images` to keep the container
-images. Your game folders and Lepton are never touched. Restart Steam afterwards to see the entries gone.
+`~/.local/share/peanuts/saves`, and a later install picks them up again. Add `--delete-saves` to remove them too, `--keep-images` to keep the container
+images, or `--keep-packs` to keep the prepared games (`packs/` and the imported `games/`), so a reinstall needs no Prepare for them. Your game folders and Lepton are never touched. Restart Steam afterwards to see the entries gone.
 
 For the details behind each step, the command line and the folder layout, see [launcher/README.md](launcher/README.md).
