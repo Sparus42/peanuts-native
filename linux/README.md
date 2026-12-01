@@ -4,7 +4,7 @@
 
 **Status: graphics bring-up.** The NVN → Vulkan replay (`dm/gfx/vk_android`) draws into an SDL3 window; sound and gamepads go through SDL3, AAC and H.264 through FFmpeg.
 
-Games are prepared, kept in Steam and started by the manager in [launcher/README.md](launcher/README.md).
+To install and play, see [INSTALL.md](INSTALL.md). Games are prepared, kept in Steam and started by the manager in [launcher/README.md](launcher/README.md).
 
 ## Build
 
