@@ -299,6 +299,16 @@ class TestSteam(unittest.TestCase):
             self.assertEqual(run.nickname({'nickname': 'Kev', 'steam_user': ''}), 'Kev')
         self.assertEqual(steam.persona_name(None), '')
 
+    def test_remove_all(self):
+        self.other_entry()
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], art_maker=lambda a, w: ((self.cfg / 'grid').mkdir(exist_ok=True),
+                   (self.cfg / f'grid/{a}p.png').write_bytes(b'x'), {})[2])
+        other = steam.appid_for('"/usr/bin/foo"', 'Foo') & 0xFFFFFFFF
+        (self.cfg / f'grid/{other}p.png').write_bytes(b'other')
+        self.assertEqual(sorted(steam.remove_all(self.cfg)), ['removed Mario', 'removed Peanuts Native'])
+        self.assertEqual([t for _, _, t in steam.entries(self.cfg)], [None])
+        self.assertEqual([p.name for p in (self.cfg / 'grid').iterdir()], [f'{other}p.png'])
+
     def test_unknown_games_stay(self):
         """A sync from a library that lacks a game (a memory card out, a new data folder) keeps its entry; a game turned off goes"""
         steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')], manager=False)

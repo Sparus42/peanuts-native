@@ -216,6 +216,16 @@ def cmd_steam(args):
     if args.action == 'restart':
         subprocess.run(['steam', '-shutdown'])
         return 0
+    if args.action == 'remove':
+        try:
+            changes = steam.remove_all(cfg, dry_run=args.dry_run)
+        except steam.VdfError as e:
+            print(f'peanuts: {e}', file=sys.stderr)
+            return 1
+        for c in changes:
+            print(c)
+        print('no Peanuts entries in Steam' if not changes else 'Steam shows the change after it restarts (peanuts steam restart)')
+        return 0
     games, want = wanted(s, d, lp)
     maker = (lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon'))) if not args.dry_run else None
     try:
@@ -285,8 +295,8 @@ def main(argv=None):
     p = sub.add_parser('update', help='update this checkout, build its host when it changed, sync Steam (the manager\'s Update Peanuts)')
     p.add_argument('-j', '--jobs', type=int)
     p.set_defaults(fn=cmd_update)
-    p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart')
-    p.add_argument('action', choices=('sync', 'list', 'restart'), nargs='?', default='sync')
+    p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart, remove (every Peanuts entry, for uninstall.sh)')
+    p.add_argument('action', choices=('sync', 'list', 'restart', 'remove'), nargs='?', default='sync')
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--no-manager', action='store_true', help='leave out the Peanuts manager\'s own entry')
     p.set_defaults(fn=cmd_steam)

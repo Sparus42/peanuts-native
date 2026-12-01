@@ -44,6 +44,18 @@ peanuts steam sync && peanuts steam restart
 Updating: **Update Peanuts** (or `peanuts update`) moves the checkout to its upstream branch, builds the host when the commit changed and syncs Steam; the
 checkout is the manager's own, so commits made in it are replaced, while changed files stop the update.
 
+## Uninstall
+
+```
+~/.local/share/peanuts/src/linux/launcher/uninstall.sh   # asks first; --yes skips the question
+peanuts steam restart                                    # (or restart Steam) to see the entries gone
+```
+
+It removes the Steam entries the manager made (each game's and Peanuts Native's, with their artwork; `shortcuts.vdf` is backed up and other shortcuts stay),
+`~/.local/bin/peanuts`, the desktop entry, the settings, the data folder (the checkout, hosts, packs, imported games, fonts, the copied keys, companions, logs)
+and the build container images. **Your saves stay** in `~/.local/share/peanuts/saves`, where a new install finds them; `--delete-saves` removes them too,
+`--keep-images` keeps the container images. Game folders and Lepton are never touched.
+
 ## Commands
 
 | Command | Does |
@@ -57,7 +69,7 @@ checkout is the manager's own, so commits made in it are replaced, while changed
 | `peanuts update [-j N]` | what `Update Peanuts` does: the checkout to its upstream branch, a host of the new commit, `steam sync` |
 | `peanuts run <title ID>` | starts a game (what a Steam entry runs); one log per start in the data folder's `logs/`, the last 5 kept |
 | `peanuts env <title ID>` | prints the environment and command a start would use |
-| `peanuts steam [sync \| list \| restart] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager |
+| `peanuts steam [sync \| list \| restart \| remove] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager; `remove` takes every Peanuts entry out (uninstall.sh) |
 | `peanuts ui` | the manager |
 
 ## What a start gives the host
