@@ -355,7 +355,8 @@ class TestPrepare(unittest.TestCase):
         self.assertTrue(prepare.ue_own_decoder('0100B7C00933A000'))
         self.assertFalse(prepare.ue_own_decoder('01003E601E324000'))  # DQ III: the builder decodes it by itself
         self.assertFalse(prepare.ue_own_decoder('010055D009F78000'))  # not an Unreal game
-        self.assertFalse(prepare.pc_buildable('0100F4300BF2C000'))   # New Pokémon Snap: refused by the builder
+        self.assertTrue(prepare.pc_buildable('0100F4300BF2C000'))    # New Pokémon Snap: DRPF archives, decoded here with the Oodle worker
+        self.assertTrue(prepare.ue_own_decoder('0100F4300BF2C000'))
         self.assertFalse(prepare.pc_buildable('0100FFFFFFFF0000'))   # no profile
 
     def test_glslc(self):
