@@ -1,0 +1,75 @@
+# PEANUTS: the Linux (ARM) release. A tag linux-v<version> (linux-v0.1.0; linux-v0.2.0-rc1 is a prerelease) builds the generic nxhost, the game profiles and
+# nximport_cli on a GitHub-hosted arm64 runner, inside the same Fedora image the manager builds with on the device (linux/launcher/Containerfile), so
+# glibc, SDL3 and the FFmpeg headers match ArmadaOS; linux/release/build.sh makes the archive and SHA256SUMS, which become the release's files. Pull requests
+# that change the build and a manual run make the same archive as a workflow artifact only. linux/release/README.md has how to cut a release.
+name: linux-release
+
+on:
+  push:
+    tags: ['linux-v*']
+  pull_request:
+    paths:
+      - linux/release/**
+      - linux/launcher/Containerfile
+      - linux/host/CMakeLists.txt
+      - .github/workflows/linux-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build the aarch64 archive
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: write   # the release, on a tag; the token is never given to the build container
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/linux-v* ]]; then
+            v=${GITHUB_REF#refs/tags/linux-v}
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag linux-v$v is not linux-v<major>.<minor>.<patch>[-<pre>]"; exit 1; }
+          else
+            v=dev-${GITHUB_SHA::12}
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build image (linux/launcher/Containerfile)
+        run: docker build -t peanuts-build -f linux/launcher/Containerfile linux/launcher
+      - name: Build the archive (linux/release/build.sh)
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" peanuts-build bash /src/linux/release/build.sh /src /out '${{ steps.v.outputs.version }}'
+          ls -l out; cat out/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !startsWith(github.ref, 'refs/tags/linux-v') }}
+        with:
+          name: peanuts-linux-${{ steps.v.outputs.version }}-aarch64
+          path: out/
+          if-no-files-found: error
+      # a tag: the archive and SHA256SUMS become the release's files; the notes list the pull requests since the last linux-v release
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/linux-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Peanuts Native for Linux $V")
+          [[ "$V" == *-* ]] && args+=(--prerelease)
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[].tagName | select(startswith("linux-v"))][0] // ""')
+          [ -n "$prev" ] && args+=(--notes-start-tag "$prev")
+          gh release create "$TAG" out/* "${args[@]}"
