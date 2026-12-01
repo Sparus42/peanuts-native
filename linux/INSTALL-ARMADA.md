@@ -11,13 +11,13 @@ are played from Game Mode, with the Eden Duo companion on the bottom screen.
 - An **AYN Thor running ArmadaOS**, using **Armada's default GPU driver**. Other drivers (for example the DroidDeck one) caused GPU faults on the bottom
   screen; switch back to the default before testing.
 - Free storage: a few GB for the build container, plus each game you prepare (about the size of the game again, plus a few GB for its build).
-- An internet connection for the first build (it downloads Fedora packages into a container).
+- An internet connection: Peanuts itself is downloaded prebuilt, and the first Prepare downloads Fedora packages into a container.
 - **Your own** `prod.keys`, dumped from your own Switch.
 - **Your own** Switch firmware dump, as a folder of `.nca` files or a `.zip` (recommended: games take their fonts from it).
 - **Your own** game dumps with their updates: `.nsp` (tested) or `.nup`. `.xci`, `.nsz` and `.xcz` files are listed too but have not been tried.
   A game needs the update version in the [Supported games](../README.md#supported-games) table.
 
-ArmadaOS has no compiler, so everything is built inside a `fedora:44` podman container. Python, PySide6, SDL3, git and podman come with ArmadaOS, so
+ArmadaOS has no compiler: Peanuts comes prebuilt from this fork's releases, and game packs are built inside a `fedora:44` podman container. Python, PySide6, SDL3, git and podman come with ArmadaOS, so
 there is nothing else to install. This project contains no keys, firmware or games and never downloads any.
 
 ## 1. Install
@@ -30,7 +30,8 @@ git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
 peanuts steam restart
 ```
 
-- `install.sh` adds the `peanuts` command (`~/.local/bin/peanuts`), a **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
+- `install.sh` moves the clone to the newest release and downloads its prebuilt Peanuts, then adds the `peanuts` command (`~/.local/bin/peanuts`), a
+  **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
   If Steam has no signed-in user yet, it says so; sign in, then run `peanuts steam sync`.
 - Steam only reads new entries when it starts: `peanuts steam restart` restarts it (in Game Mode the session restarts, about 20 seconds).
 
@@ -46,7 +47,7 @@ Steps 1, 2 and 4 are required.
 1. **Game folders.** Where your games are. The default is `~/Games/Switch`; add as many as you like, including a memory card. They are only read.
 2. **Your prod.keys.** Copied into Peanuts' data folder.
 3. **Firmware fonts** (recommended). Choose your firmware folder or `.zip`; the fonts are read out of it. Without them games use a Latin-only system font.
-4. **Build Peanuts.** Builds the program that runs games. The first time also makes the build container, which takes a while.
+4. **Get Peanuts.** The program that runs games. `install.sh` has usually downloaded it already; if not, this downloads it.
 5. **Lepton** (optional). Only if you used the Peanuts Android app under Lepton: it imports that app's keys, fonts and game packs, and copies each game's
    save the first time you start it here. Lepton's files are never changed. Set it to off if you don't want this.
 6. **Steam entries**, then 7. **Restart Steam.**
@@ -73,8 +74,10 @@ game starts here; after that the two are separate, and a save Peanuts already ha
 
 ## Updating
 
-Press **Update Peanuts** in the manager (top row). It pulls the latest version, rebuilds what changed and updates Steam. If a game then says **Shaders need
-rebuilding**, open it and press **Prepare** again. The same from a terminal: `peanuts update`.
+The manager's top line shows your version, and says when a newer one is out. Press **Update Peanuts** (top row): it downloads the newest release and
+updates Steam. If a game then says **Shaders need rebuilding**, open it and press **Prepare** again. The same from a terminal: `peanuts update`.
+
+If a new version is worse, go back to the one before: `peanuts update --list` shows the versions, `peanuts update --to linux-v0.1.0` goes back to one.
 
 Don't edit files in `~/.local/share/peanuts/src`: the update replaces local commits and refuses to run over changed files.
 
@@ -110,7 +113,7 @@ Send the person who shared this fork with you:
 
 - the log file,
 - the game, its title ID and its update version,
-- the Peanuts version (the `host ...` line at the top of the manager),
+- the Peanuts version (the top line of the manager, or `peanuts update --list`),
 - what you did just before the problem.
 
 Please don't report Linux problems to the upstream Peanuts Native project: this port is separate.

@@ -62,7 +62,8 @@ ApplicationWindow {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: (backend.hostName ? "host " + backend.hostName : "no host built yet") + "  ·  " + backend.games.length + " games"
+                        text: backend.version + (backend.available ? "  ·  " + backend.available + " available: Update Peanuts" : "")
+                              + (backend.hostName ? "" : "  ·  no host yet") + "  ·  " + backend.games.length + " games"
                         color: theme.dim; font.pixelSize: theme.font * 0.8
                         elide: Text.ElideRight
                     }
@@ -190,11 +191,11 @@ ApplicationWindow {
                   status: st.fonts ? "Added" + (st.firmware_source ? " from " + st.firmware_source : "") : "Not added: games use a Latin-only font",
                   tone: yes(st.fonts),
                   help: "Choose your Switch firmware (its folder of .nca files, or its .zip): the system fonts are read from it. A folder that already has standard.ttf works too." },
-                { id: "host", title: "4. Build Peanuts",
-                  status: st.host ? "Built: " + st.host + (st.host !== st.checkout ? " (this version is " + st.checkout + ": build again or Update Peanuts)" : "")
-                                  : (st.podman ? "Not built yet (takes a few minutes the first time)" : "podman is missing: it is needed to build"),
-                  tone: st.host ? "good" : (st.podman ? "warn" : "bad"),
-                  help: "Builds the program that runs games, in a container (downloads Fedora packages the first time)." },
+                { id: "host", title: "4. Get Peanuts",
+                  status: st.host ? "Ready: " + st.version + (st.host !== st.checkout ? " (the host is " + st.host + ": get it again or Update Peanuts)" : "")
+                                  : (st.channel !== "main" ? "Not downloaded yet" : (st.podman ? "Not built yet (takes a few minutes the first time)" : "podman is missing: it is needed to build")),
+                  tone: st.host ? "good" : (st.channel !== "main" || st.podman ? "warn" : "bad"),
+                  help: st.channel !== "main" ? "Downloads the program that runs games, prebuilt for this release." : "Builds the program that runs games from main, in a container (downloads Fedora packages the first time)." },
                 { id: "lepton", title: "5. Lepton (optional)",
                   status: st.lepton ? "Found: " + st.lepton + (st.lepton_packs ? "  ·  " + st.lepton_packs + " packs to import" : "")
                                     : (st.lepton_setting === "off" ? "Not used" : "Not found"),
@@ -215,7 +216,7 @@ ApplicationWindow {
                                                                  path: st.keys_source ? backend.parentDir(st.keys_source) : "" })
                 else if (id === "firmware") stack.push(browsePage, { purpose: "firmware", mode: "any", title: "Choose your firmware (folder or .zip)",
                                                                      path: st.firmware_source ? backend.parentDir(st.firmware_source) : "" })
-                else if (id === "host") { if (st.podman) { backend.buildHost(); stack.push(taskPage) } }
+                else if (id === "host") { if (st.channel !== "main" || st.podman) { backend.buildHost(); stack.push(taskPage) } }
                 else if (id === "lepton") stack.push(leptonPage)
                 else if (id === "steam") { backend.syncSteam(); stack.push(taskPage) }
                 else if (id === "restart") backend.restartSteam()

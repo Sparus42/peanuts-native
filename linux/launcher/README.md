@@ -27,9 +27,10 @@ step, chosen with the D-pad and A; files and folders are chosen with a controlle
 
 1. **Game folders**: where your games are (default `~/Games/Switch`; any number, also on a memory card). Only read.
 2. **prod.keys**: copied into the data folder.
-3. **Firmware fonts**: the shared fonts are read from your firmware by the importer in the build container; a folder that has them as `.ttf` files
+3. **Firmware fonts**: the shared fonts are read from your firmware by the importer (the release's `nximport_cli`, else in the build container); a folder that has them as `.ttf` files
    (`standard.ttf`, ...) is copied as it is. Without them, games draw text with a Latin-only font.
-4. **Build Peanuts**: the generic host, in a fedora:44 podman container (the first build downloads Fedora's packages).
+4. **Get Peanuts**: the generic host, downloaded from the newest release ([linux/release](../release/README.md)); on the `main` channel, or when there is
+   no release yet, built in a fedora:44 podman container (the first build downloads Fedora's packages).
 5. **Lepton** (optional): found under Steam's compatdata when the Peanuts Android app is there; imports its keys, fonts and packs, and each game's save at
    its first start. Turn it off, or choose its prefix, there.
 6. **Steam entries**, then 7. **Restart Steam**: an entry per ready game, and one for the manager.
@@ -38,13 +39,23 @@ The same from the command line:
 
 ```
 peanuts setup --add-game-dir /run/media/armada/SD/switch --keys ~/prod.keys --firmware ~/Firmware.zip   # without options: what is set and what is missing
-peanuts host build
+peanuts update --no-steam                                # the newest release's host (install.sh already did this)
 peanuts prepare <title ID>                               # each game (peanuts list shows them)
 peanuts steam sync && peanuts steam restart
 ```
 
-Updating: **Update Peanuts** (or `peanuts update`) moves the checkout to its upstream branch, builds the host when the commit changed and syncs Steam; the
-checkout is the manager's own, so commits made in it are replaced, while changed files stop the update.
+Updating: **Update Peanuts** (or `peanuts update`) follows the channel in the settings (`channel`), then syncs Steam:
+
+- `release` (the default): the checkout moves to the newest release's tag and that release's host is downloaded (sha256 checked) into
+  `host/<commit>`, so nothing is built on the device. Releases are looked for in origin and in upstream Peanuts Native (`release_repos`;
+  [linux/release](../release/README.md#upstream)); one without the Linux archive doesn't count. No release at all yet falls back to `main`.
+- `prerelease`: the same, with prereleases.
+- `main`: the checkout follows the main branch and the host is built here when the commit changed (as before releases).
+
+`peanuts update --channel main` (or `release`) switches. Going back to an earlier release: `peanuts update --to linux-v0.1.0` (or `--to igawa6/peanuts-native@v0.2.0`), which moves the checkout and
+the host together (they must match: shader chain and profiles); `peanuts update --list` lists the releases. The manager's top line shows the version
+and when a newer release is out. The checkout is the manager's own, so commits made in it are replaced, while changed files stop the update. Prepare
+still builds packs in the podman container either way.
 
 ## Uninstall
 
@@ -68,8 +79,8 @@ container images. Game folders and Lepton are never touched.
 | `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
-| `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept) |
-| `peanuts update [-j N]` | what `Update Peanuts` does: the checkout to its upstream branch, a host of the new commit, `steam sync` |
+| `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept); `build` always builds here |
+| `peanuts update [--channel release\|prerelease\|main] [--to <tag>] [--list] [--no-steam] [-j N]` | what `Update Peanuts` does: the newest release and its prebuilt host (or main, built here), then `steam sync`; `--to` goes to a given release |
 | `peanuts run <title ID>` | starts a game (what a Steam entry runs); one log per start in the data folder's `logs/`, the last 5 kept |
 | `peanuts env <title ID>` | prints the environment and command a start would use |
 | `peanuts steam [sync \| list \| restart \| remove] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager; `remove` takes every Peanuts entry out (uninstall.sh) |

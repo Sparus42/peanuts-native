@@ -2,7 +2,10 @@
 # Installs the Peanuts manager for this user from this checkout (linux/launcher/README.md): the `peanuts` command in ~/.local/bin and a desktop entry.
 # Then the Steam entries (the manager's own, "Peanuts Native", and one per ready game) are synced, so the manager is in Steam after Steam restarts;
 # PEANUTS_NO_STEAM=1 leaves Steam as it is. Later syncs: the manager's Sync Steam, or `peanuts steam sync`.
+# Before that, the checkout moves to the newest release and its prebuilt host is downloaded (linux/release/README.md); PEANUTS_CHANNEL=main stays on main
+# and leaves the host to Setup's build. The whole script is read before it runs (main below), as that moves the checkout this file is in.
 set -euo pipefail
+main() {
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
 cat > "$HOME/.local/bin/peanuts" <<EOS
@@ -20,6 +23,11 @@ Terminal=false
 Categories=Game;
 EOS
 echo "installed: $HOME/.local/bin/peanuts (runs $here/peanuts)"
+if [ "${PEANUTS_CHANNEL:-}" = main ]; then
+    "$HOME/.local/bin/peanuts" update --channel main --no-steam --no-host || echo "staying on main failed: see the lines above"
+elif ! "$HOME/.local/bin/peanuts" update --no-steam --no-build; then
+    echo "the prebuilt Peanuts could not be installed (see the lines above): Setup's Get Peanuts tries again"
+fi
 if [ -z "${PEANUTS_NO_STEAM:-}" ]; then
     if "$HOME/.local/bin/peanuts" steam sync; then
         echo "Restart Steam (peanuts steam restart) to see Peanuts Native in your library"
@@ -27,4 +35,7 @@ if [ -z "${PEANUTS_NO_STEAM:-}" ]; then
         echo "Steam entries not added (is Steam installed and signed in?): run peanuts steam sync later"
     fi
 fi
-echo "next: open Peanuts Native (Setup opens on its first start: game folders, prod.keys, firmware, build), or see linux/launcher/README.md for the commands"
+echo "next: open Peanuts Native (Setup opens on its first start: game folders, prod.keys, firmware), or see linux/launcher/README.md for the commands"
+}
+main "$@"
+exit

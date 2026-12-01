@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, prepare, setup as setupmod, steam
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, prepare, release as relmod, setup as setupmod, steam
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -46,6 +46,7 @@ class Backend(QObject):
     logChanged = Signal()
     hostChanged = Signal()
     setupChanged = Signal()
+    versionChanged = Signal()
     _line = Signal(str)
     _finished = Signal(str)
 
@@ -62,7 +63,16 @@ class Backend(QObject):
         self._log = []
         self._line.connect(self._append)
         self._finished.connect(self._done)
+        self._version, self._available = relmod.describe(self.dirs), ''
         self.refresh()
+        self._check_release()
+
+    def _check_release(self):
+        """Asks GitHub for a newer release in the background (nothing shown when it cannot be reached)"""
+        def body():
+            self._available = relmod.available(self.settings, self.dirs)
+            self.versionChanged.emit()
+        threading.Thread(target=body, daemon=True).start()
 
     # ---- properties QML reads ----
     @Property('QVariantList', notify=gamesChanged)
@@ -84,6 +94,12 @@ class Backend(QObject):
 
     @Property(str, constant=True)
     def checkout(self): return hostmod.commit()
+
+    @Property(str, notify=versionChanged)
+    def version(self): return self._version
+
+    @Property(str, notify=versionChanged)
+    def available(self): return self._available
 
     @Property(bool, notify=setupChanged)
     def hasLepton(self): return self.lepton is not None
@@ -214,18 +230,15 @@ class Backend(QObject):
     @Slot()
     def updatePeanuts(self):
         def fn(log):
-            hostmod.update_checkout(log)
-            c = hostmod.commit()
-            if hostmod.current(self.dirs) is not None and hostmod.current(self.dirs).name == c:
-                log(f'host {c} is already built')
-            else:
-                hostmod.build(self.dirs, log=log)
+            relmod.update(self.settings, self.dirs, log=log)
+            self._version, self._available = relmod.describe(self.dirs), ''
+            self.versionChanged.emit()
             return self._after_sync(self._sync(log))
         self._start('Updating Peanuts', fn)
 
     @Slot()
     def buildHost(self):
-        self._start('Building the host', lambda log: (hostmod.build(self.dirs, log=log), 'Host built')[1])
+        self._start('Getting the host', lambda log: (relmod.ensure_host(self.settings, self.dirs, log=log), 'Host ready')[1])
 
     @Slot(str, result=str)
     def lastLog(self, tid):
