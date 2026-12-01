@@ -143,7 +143,8 @@ def checkout(rel, log=print):
     old = hostmod.commit()
     if hostmod._git('checkout', '--quiet', '--detach', f'refs/tags/{tag}', log=log).returncode:
         raise ReleaseError(f'git checkout {tag} failed')
-    log(f'checkout: {old} -> {label(rel)} ({hostmod.commit()})')
+    new = hostmod.commit()
+    log(f'checkout: {label(rel)} ({new}), already there' if new == old else f'checkout: {old} -> {label(rel)} ({new})')
 
 
 def to_main(log=print):
@@ -151,9 +152,11 @@ def to_main(log=print):
     if hostmod._git('symbolic-ref', '-q', 'HEAD').returncode:
         if _tracked_changes():
             raise ReleaseError('this checkout has local changes; not moving it (see git status)')
+        old = hostmod.commit()
         hostmod._git('fetch', '--quiet', 'origin', 'main', log=log)
         if hostmod._git('checkout', '--quiet', '-B', 'main', '--track', 'origin/main', log=log).returncode:
             raise ReleaseError('git checkout main failed')
+        log(f'checkout: {old} (a release) -> main {hostmod.commit()}')
     hostmod.update_checkout(log)
 
 

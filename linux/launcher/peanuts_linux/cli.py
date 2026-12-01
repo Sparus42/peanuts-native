@@ -307,7 +307,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_env)
     p = sub.add_parser('update', help='to the newest release and its prebuilt host (or main, built here), then sync Steam (the manager\'s Update Peanuts)')
     p.add_argument('--channel', choices=relmod.CHANNELS, help='release (default), prerelease, or main (built here); kept for later updates')
-    p.add_argument('--to', metavar='TAG', help='a release to go to, an older one too: its tag (linux-v0.1.0), or <owner>/<repo>@<tag> (--list shows them)')
+    p.add_argument('--to', metavar='TAG', help='a release to go to, an older one too: its tag (linux-v0.1.0), or <owner>/<repo>@<tag> (--list shows them); the channel is kept, so the next plain update goes to its newest again')
     p.add_argument('--list', action='store_true', help='the releases, and which one this is')
     p.add_argument('--no-steam', action='store_true', help='leave the Steam entries as they are')
     p.add_argument('--no-host', action='store_true', help='only set --channel (install.sh)')
