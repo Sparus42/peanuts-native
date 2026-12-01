@@ -49,6 +49,15 @@ def nickname(settings):
     return b.decode('utf-8', errors='ignore')
 
 
+def game_language(game, settings, gf):
+    """DM_LANG: the game's or every game's "language" setting, else the system's language, fitted to the languages the game file says it has (lang.py)"""
+    from . import lang, nupinfo
+    choice = settings.game(game.title_id).get('language') or settings.get('language')
+    info = nupinfo.read(gf) if gf is not None else None
+    flags = (info.meta('languages') if info is not None else None) or 0
+    return lang.choose(choice, lang.system_tag(), flags)
+
+
 def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
     """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made"""
     p = game.pack
@@ -75,6 +84,9 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
     nick = nickname(settings)
     if nick:
         env['DM_NICK'] = nick
+    lang = game_language(game, settings, gf)
+    if lang:
+        env['DM_LANG'] = lang
     env['PN_COMPANION_DIR'] = str(dirs.companions)   # where companion.install puts them (the host's default is only right for the default data folder)
     env.update(hostmod.profile_files(host_dir, game.title_id))
     env['DM_BUILD_COMMIT'] = host_dir.name
