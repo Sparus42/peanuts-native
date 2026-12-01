@@ -54,7 +54,8 @@ peanuts steam restart                                    # (or restart Steam) to
 It removes the Steam entries the manager made (each game's and Peanuts Native's, with their artwork; `shortcuts.vdf` is backed up and other shortcuts stay),
 `~/.local/bin/peanuts`, the desktop entry, the settings, the data folder (the checkout, hosts, packs, imported games, fonts, the copied keys, companions, logs)
 and the build container images. **Your saves stay** in `~/.local/share/peanuts/saves`, where a new install finds them; `--delete-saves` removes them too,
-`--keep-images` keeps the container images. Game folders and Lepton are never touched.
+`--keep-packs` keeps the packs and the `.nup` files imported from NSP files (so a reinstall needs no Prepare for those games), `--keep-images` keeps the
+container images. Game folders and Lepton are never touched.
 
 ## Commands
 

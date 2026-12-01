@@ -4,17 +4,20 @@
 # - ~/.local/bin/peanuts, the desktop entry, the settings (~/.config/peanuts)
 # - the data folder (~/.local/share/peanuts: this checkout, built hosts, packs, imported games, fonts, the copied keys, companions, logs) EXCEPT saves/
 # - the build container images (localhost/peanuts-build:*)
-# Saves stay in <data folder>/saves unless --delete-saves is given. Game folders and Lepton are never touched.
-# Usage: uninstall.sh [--delete-saves] [--keep-images] [--yes]
+# Saves stay in <data folder>/saves unless --delete-saves is given. --keep-packs keeps the packs (packs/) and the .nup files imported from NSP files
+# (games/), so a reinstall needs no Prepare for them (a host of another shader version asks for their shaders to be rebuilt). Game folders and Lepton are
+# never touched.
+# Usage: uninstall.sh [--delete-saves] [--keep-packs] [--keep-images] [--yes]
 set -euo pipefail
 
-delete_saves= keep_images= yes=
+delete_saves= keep_packs= keep_images= yes=
 for a in "$@"; do
     case "$a" in
         --delete-saves) delete_saves=1 ;;
+        --keep-packs) keep_packs=1 ;;
         --keep-images) keep_images=1 ;;
         --yes|-y) yes=1 ;;
-        -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -37,10 +40,13 @@ trap 'rm -rf "$PEANUTS_UNINSTALL_COPY"' EXIT
 echo "This removes Peanuts Native for ${USER:-$(id -un)}:"
 echo "  - its Steam entries (each game's and Peanuts Native's; other shortcuts stay, shortcuts.vdf is backed up)"
 echo "  - $HOME/.local/bin/peanuts, its desktop entry, and $(dirname "$config")"
-if [ -n "$delete_saves" ]; then
+keep=()
+[ -n "$delete_saves" ] || keep+=(saves)
+[ -z "$keep_packs" ] || keep+=(packs games)
+if [ ${#keep[@]} -eq 0 ]; then
     echo "  - $data, SAVES INCLUDED"
 else
-    echo "  - $data, except your saves ($data/saves stays)"
+    echo "  - $data, except: ${keep[*]}" $([ -n "$delete_saves" ] && echo "(SAVES INCLUDED in what goes)")
 fi
 [ -n "$keep_images" ] || echo "  - the build container images (localhost/peanuts-build:*)"
 echo "Your game folders and Lepton are not touched."
@@ -58,16 +64,14 @@ rm -rf "$(dirname "$config")"
 # files the build container made can belong to sub-IDs of this user: podman unshare removes those
 rmtree() { rm -rf "$1" 2>/dev/null || { command -v podman >/dev/null && podman unshare rm -rf "$1"; } || rm -rf "$1"; }
 if [ -d "$data" ]; then
-    if [ -n "$delete_saves" ]; then
-        rmtree "$data"
-    else
-        for f in "$data"/* "$data"/.[!.]*; do
-            [ -e "$f" ] || [ -L "$f" ] || continue
-            [ "$(basename "$f")" = saves ] && continue
-            rmtree "$f"
-        done
-        [ -d "$data/saves" ] && echo "kept your saves: $data/saves" || rmdir "$data" 2>/dev/null || true
-    fi
+    for f in "$data"/* "$data"/.[!.]*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        b=$(basename "$f"); k=
+        for n in "${keep[@]}"; do [ "$b" = "$n" ] && k=1; done
+        [ -n "$k" ] || rmtree "$f"
+    done
+    for n in "${keep[@]}"; do [ -d "$data/$n" ] && echo "kept: $data/$n"; done
+    rmdir "$data" 2>/dev/null || true
 fi
 
 if [ -z "$keep_images" ] && command -v podman >/dev/null; then
