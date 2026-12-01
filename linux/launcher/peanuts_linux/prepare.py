@@ -1,5 +1,6 @@
 """Getting a game a pack: copying the one the Android app made under Lepton (read only there), or building one here."""
 import os
+import re
 import shutil
 
 from . import pack as packmod
@@ -33,6 +34,13 @@ def adopt(tid, dirs, lepton, log=print):
     os.replace(tmp, dest)
     shutil.rmtree(old, ignore_errors=True)
     return packmod.Pack(dest)
+
+
+def folder_name(name):
+    """A folder name for a game: marks such as ™ and ® dropped, other characters outside letters, digits and ' -_.' made '-'"""
+    name = re.sub(r'[\u2122\u00ae\u00a9]', '', name)
+    name = ''.join(c if c.isalnum() or c in ' -_.' else '-' for c in name)
+    return re.sub(r'-{2,}', '-', name).strip(' -.')
 
 
 def _inputs(game, settings):
@@ -70,7 +78,7 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
             roots[parent] = f'/in/{len(roots)}'
             mounts += ['-v', f'{parent}:{roots[parent]}:ro']
         mapped.append(f'{roots[parent]}/{p.name}')
-    name = ''.join(c if c.isalnum() or c in ' -_.' else '-' for c in game.name).strip() or tid
+    name = folder_name(game.name) or tid
     (dirs.games / name).mkdir(parents=True, exist_ok=True)
     work = dirs.work / f'{tid}-work'
     out = work / 'android-pack'

@@ -184,6 +184,12 @@ def cmd_ui(args):
 
 
 def main(argv=None):
+    # a log redirected to a file should show each line as it comes
+    for f in (sys.stdout, sys.stderr):
+        try:
+            f.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog='peanuts', description='Peanuts Native game manager for Linux')
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('setup', help='find Lepton, copy the keys and fonts, set the game folders')
