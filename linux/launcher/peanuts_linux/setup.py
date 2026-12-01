@@ -7,6 +7,7 @@
 - the Android app's data under Lepton, an optional source: its keys, fonts and packs can be imported, and a game's save is copied at its first start.
 The player's files and Lepton's are never written."""
 import os
+import shlex
 import shutil
 from pathlib import Path
 
@@ -127,7 +128,7 @@ def read_firmware(dirs, src, log=print):
     shutil.rmtree(new, ignore_errors=True)
     script = ('set -e; cmake -S /src/dm/peanuts/import -B /data/importer-build -DCMAKE_BUILD_TYPE=Release >/data/importer-build.log 2>&1 '
               '&& cmake --build /data/importer-build --target nximport_cli >>/data/importer-build.log 2>&1 || { tail -30 /data/importer-build.log; exit 1; }; '
-              f"/data/importer-build/nximport_cli --keys /data/keys/prod.keys fonts '{fw}' /data/firmware/fonts.new")
+              f"/data/importer-build/nximport_cli --keys /data/keys/prod.keys fonts {shlex.quote(fw)} /data/firmware/fonts.new")
     log(f'reading the fonts from {src}')
     try:
         hostmod._run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-v', f'{hostmod.REPO}:/src:ro', '-v', f'{dirs.root}:/data',

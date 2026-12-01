@@ -284,6 +284,13 @@ class TestSteam(unittest.TestCase):
         top0 = steam.parse(before)[0]
         self.assertEqual(steam.serialize(top[0][2][0][2]), steam.serialize(top0[0][2][0][2]))
 
+    def test_unknown_games_stay(self):
+        """A sync from a library that lacks a game (a memory card out, a new data folder) keeps its entry; a game turned off goes"""
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')], manager=False)
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [], manager=False, remove=set()), [])
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [], manager=False, remove={'010055D009F78000'}), ['removed FE'])
+        self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
+
     def test_hand_made_replaced(self):
         legacy = steam.new_entry(steam.appid_for('"/home/x/launch-smb.sh"', 'Peanuts: Super Mario 3D World'), 'Peanuts: Super Mario 3D World',
                                  '"/home/x/launch-smb.sh"', '"/home/x/"', '', '')

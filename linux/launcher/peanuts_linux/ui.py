@@ -13,7 +13,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
 from . import art, gamepad, host as hostmod, lepton as leptonmod, library, prepare, setup as setupmod, steam
-from .cli import exe_path
+from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
 KEYS = {'enter': Qt.Key_Return, 'back': Qt.Key_Escape, 'up': Qt.Key_Up, 'down': Qt.Key_Down, 'left': Qt.Key_Left, 'right': Qt.Key_Right,
@@ -164,7 +164,7 @@ class Backend(QObject):
         want = [steam.Wanted(t, g.name, {'_icon': g.icon}) for t, g in sorted(games.items())
                 if g.state in (library.READY, library.NEEDS_SHADERS) and self.settings.game(t).get('steam', True)]
         changes = steam.sync(cfg, str(exe_path()), want, art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
-                              manager_art=lambda appid: art.make_manager(cfg / 'grid', appid))
+                              manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
         for c in changes:
             log(f'Steam: {c}')
         return changes

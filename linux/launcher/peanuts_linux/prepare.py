@@ -2,6 +2,7 @@
 import fcntl
 import os
 import re
+import shlex
 import shutil
 
 from . import pack as packmod
@@ -84,10 +85,11 @@ def build_pack(game, settings, dirs, log=print, jobs=None):
     work = dirs.work / f'{tid}-work'
     out = work / 'android-pack'
     work.mkdir(parents=True, exist_ok=True)
-    args = ' '.join(f"'{a}'" for a in mapped)
+    q = shlex.quote
+    args = ' '.join(q(a) for a in mapped)
     script = ('set -e; git config --global --add safe.directory /src; '
               f'PEANUTS_PYTHON=/opt/peanuts-env/bin/python /src/peanuts/scripts/peanuts-build.sh {args} '
-              f"--keys /data/keys/prod.keys --nup '/data/games/{name}' -- --out '/data/work/{tid}-work/android-pack'"
+              f"--keys /data/keys/prod.keys --nup {q('/data/games/' + name)} -- --out {q(f'/data/work/{tid}-work/android-pack')}"
               + (f' -j {jobs} -J {jobs}' if jobs else ''))
     hostmod._run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-e', f'J={jobs or 8}', '-v', f'{REPO}:/src', '-v', f'{dirs.root}:/data', *mounts,
                   img, 'bash', '-c', script], log)

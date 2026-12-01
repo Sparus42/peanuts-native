@@ -160,13 +160,22 @@ def cmd_env(args):
     if hd is None:
         print('no host built yet', file=sys.stderr)
         return 1
-    argv, env, problems = runmod.environment(g, s, d, lp, hd, log=lambda m: print(m, file=sys.stderr), prepare=False)
+    try:
+        argv, env, problems = runmod.environment(g, s, d, lp, hd, log=lambda m: print(m, file=sys.stderr), prepare=False)
+    except (runmod.RunError, hostmod.HostError) as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
     for k in sorted(env):
         print(f'{k}={env[k]}')
     print(' '.join(argv))
     for p in problems:
         print(f'[RED] {p}', file=sys.stderr)
     return 0
+
+
+def turned_off(s):
+    """The title IDs the player turned off in Steam: a sync removes only their entries"""
+    return {t.upper() for t, v in s['games'].items() if isinstance(v, dict) and v.get('steam') is False}
 
 
 def wanted(s, d, lp):
@@ -211,7 +220,7 @@ def cmd_steam(args):
     maker = (lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon'))) if not args.dry_run else None
     try:
         changes = steam.sync(cfg, str(exe_path()), want, manager=not args.no_manager, art_maker=maker, dry_run=args.dry_run,
-                             manager_art=lambda appid: art.make_manager(cfg / 'grid', appid))
+                             manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(s))
     except steam.VdfError as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1

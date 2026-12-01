@@ -189,9 +189,11 @@ class Wanted:
         self.tid, self.name, self.art = tid.upper(), name, art or {}
 
 
-def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=False, manager_art=None):
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=False, manager_art=None, remove=None):
     """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
-    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy; off by default: only the very first install had them). Returns a list of what changed ('added X', 'updated X', 'removed X')"""
+    writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy; off by default: only the very first install had them). remove: the title IDs whose entries go when they are not wanted (the games turned off in Steam); an entry of a game this library does not have
+    ready (a memory card that is out, a game not prepared in this data folder) stays. None: every entry that is not wanted goes.
+    Returns a list of what changed ('added X', 'updated X', 'removed X')"""
     config = Path(config)
     path = config / 'shortcuts.vdf'
     top = load(path)
@@ -224,8 +226,11 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         if tid is None:
             keep.append((t, k, e))
             continue
-        if tid not in want or tid in seen:
+        if tid in seen or (tid not in want and (remove is None or tid in remove)):
             changes.append(f'removed {get(e, "AppName")}')
+            continue
+        if tid not in want:
+            keep.append((t, k, e))
             continue
         seen.add(tid)
         w = want[tid]
