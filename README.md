@@ -18,7 +18,7 @@
 > Peanuts Native is in development. The current release is on the [releases page](https://github.com/igawa6/peanuts-native/releases). It is not affiliated with Nintendo.
 
 > [!TIP]
-> **AYN Thor on ArmadaOS (Linux):** this fork also runs games natively on ArmadaOS, from Steam in Game Mode, without Lepton. See [linux/INSTALL.md](linux/INSTALL.md).
+> **AYN Thor on ArmadaOS (Linux):** this fork also runs games natively on ArmadaOS, from Steam in Game Mode, without Lepton. See [linux/INSTALL-ARMADA.md](linux/INSTALL-ARMADA.md).
 
 ## What it is
 
