@@ -462,6 +462,7 @@ void vka_rp_end(void) {
     g_zlog_pass = 0;
     vka_oq_pass_end();   // an occlusion query active in the pass ends inside it
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
+    { void vka_crumb_pass_end(VkCommandBuffer cb); extern int vka_crumbs_on; if (vka_crumbs_on) vka_crumb_pass_end(g_cb); }   // DM_VK_CRUMBS (vka_crumb.c)
     // PEANUTS begin: scope pass-end barrier to the stages that wrote in this pass
     VkPipelineStageFlags src = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkAccessFlags acc = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -708,6 +709,15 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         for (int i = 0; i < n && bn < sizeof b; i++) if (ca[i].imageView) bn += (size_t)snprintf(b + bn, sizeof b - bn, " c%d:%d%s", i, R.cf[i], ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? "C" : "");
         if (dp || sp) snprintf(b + bn, bn < sizeof b ? sizeof b - bn : 0, " d:%d%s", R.df ? R.df : R.sf, (dp ? dp : sp)->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? "C" : "");
         vka_gp_pass(b);
+    }
+    {   // DM_VK_CRUMBS: a breadcrumb before the pass begins (vka_crumb.c)
+        void vka_crumb_pass_begin(VkCommandBuffer cb, const char *desc); extern int vka_crumbs_on;
+        if (vka_crumbs_on) {
+            char b[96]; size_t bn = (size_t)snprintf(b, sizeof b, "%ux%ux%u", w, h, layers);
+            for (int i = 0; i < n && bn < sizeof b; i++) if (ca[i].imageView) bn += (size_t)snprintf(b + bn, sizeof b - bn, " c%d:%d", i, R.cf[i]);
+            if ((dp || sp) && bn < sizeof b) snprintf(b + bn, sizeof b - bn, " d:%d", R.df ? R.df : R.sf);
+            vka_crumb_pass_begin(g_cb, b);
+        }
     }
     R.classic = 0;
     if (vka_classic_rp()) {   // DM_VK_CLASSIC_RP: the same pass as a VkRenderPass with an imageless framebuffer
@@ -3132,6 +3142,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (g_fs_sub) g_sub_drawn = 1;   // (prepass_draw: its depth reached the draw)
     // The draw
     uint32_t binst = d->b.base_instance;   // PEANUTS: bounded draw ranges
+    { void vka_crumb_draw(uint64_t vkey, uint64_t pkey); extern int vka_crumbs_on; if (vka_crumbs_on) vka_crumb_draw(mesh ? sh[7]->key : sh[0] ? sh[0]->key : 0, sh[1] ? sh[1]->key : 0); }   // DM_VK_CRUMBS
     if (vka_gp_active) vka_gp_note(mesh ? 'm' : 'v', mesh ? sh[7]->key : sh[0] ? sh[0]->key : 0, sh[1] ? sh[1]->key : 0, mesh ? (ind ? 0 : (uint64_t)dw->count) : (uint64_t)(dw ? dw->count : di->count) * inst);
     if (memu_e) {   // through compute: the record's arguments, which the batch's passes wrote (vka_memu_draw.inc)
         VkDeviceSize ro = MB.rec.off + ((VkDeviceSize)memu_e->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_DRAW) * 4;
@@ -3718,6 +3729,8 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
                  sh[5]->e->local[0], sh[5]->e->local[1], sh[5]->e->local[2], sh[5]->e->shared, sh[5]->e->flags, skip ? " SKIPPED" : "");
     if (skip) { vka_barrier(g_cb); g_dispatches++; return; }
     if (vka_gp_active) vka_gp_note('c', sh[5]->key, 0, dp->ind ? 0 : (uint64_t)(dp->x > 0 ? dp->x : 0) * (uint64_t)(dp->y > 0 ? dp->y : 0) * (uint64_t)(dp->z > 0 ? dp->z : 0));
+    { void vka_crumb_dispatch(VkCommandBuffer cb, uint64_t key, int x, int y, int z, int ind); extern int vka_crumbs_on;   // DM_VK_CRUMBS (vka_crumb.c)
+      if (vka_crumbs_on) vka_crumb_dispatch(g_cb, sh[5]->key, dp->x, dp->y, dp->z, dp->ind != 0); }
     vka_rw_pre(g_cb);   // DM_VK_RANGE_WATCH
     vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, p);
     if (dp->ind) vk.vkCmdDispatchIndirect(g_cb, ib, io);
