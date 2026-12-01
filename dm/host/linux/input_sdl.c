@@ -223,8 +223,54 @@ void front_linux_input_start(void) {
     // SDL queues a GAMEPAD_ADDED for each pad already connected: the pump opens them
 }
 
+// The game window's touchscreen (front.h dm_touch_set: the whole set of points, normalized to the window, which shows the game's picture): SDL's finger events
+// (gamescope hands a touchscreen to the focused game as touches), and a left mouse button held as one more touch (gamescope's touch-as-mouse modes, a desktop's
+// mouse); the mouse SDL makes from touches itself is left out. DM_TOUCH=0 turns both off
+#include "../front.h"
+enum { TOUCH_MAX = 10 };
+static struct { SDL_FingerID id; int used; float x, y; } g_fing[TOUCH_MAX];
+static int g_mouse_down; static float g_mouse_x, g_mouse_y;
+static void touch_push(void) {
+    dm_touch t[TOUCH_MAX + 1]; int n = 0;
+    for (int i = 0; i < TOUCH_MAX; i++) if (g_fing[i].used) t[n++] = (dm_touch){(uint32_t)i, g_fing[i].x, g_fing[i].y};
+    if (g_mouse_down) t[n++] = (dm_touch){TOUCH_MAX, g_mouse_x, g_mouse_y};
+    dm_touch_set(t, n);
+}
+static float clamp01(float v) { return v < 0.f ? 0.f : v > 0.9999f ? 0.9999f : v; }
+static int touch_event(const SDL_Event *e) {
+    static int on = -1; if (on < 0) { const char *v = getenv("DM_TOUCH"); on = !v || !*v || atoi(v) != 0; }
+    switch (e->type) {
+    case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED: {
+        if (!on) return 1;
+        int k = -1, fr = -1;
+        for (int i = 0; i < TOUCH_MAX; i++) { if (g_fing[i].used && g_fing[i].id == e->tfinger.fingerID) k = i; if (!g_fing[i].used && fr < 0) fr = i; }
+        if (e->type == SDL_EVENT_FINGER_DOWN && k < 0) k = fr;
+        if (k < 0) return 1;
+        if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) g_fing[k].used = 0;
+        else { g_fing[k].used = 1; g_fing[k].id = e->tfinger.fingerID; g_fing[k].x = clamp01(e->tfinger.x); g_fing[k].y = clamp01(e->tfinger.y); }
+        static int said; if (!said++) LOG("input: touchscreen on the game window (SDL touches; DM_TOUCH=0 turns it off)");
+        touch_push();
+        return 1; }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: case SDL_EVENT_MOUSE_MOTION: {
+        SDL_MouseID which = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.which : e->button.which;
+        if (!on || which == SDL_TOUCH_MOUSEID) return 1;
+        if (e->type != SDL_EVENT_MOUSE_MOTION && e->button.button != SDL_BUTTON_LEFT) return 1;
+        if (e->type == SDL_EVENT_MOUSE_MOTION && !g_mouse_down) return 1;
+        SDL_Window *w = SDL_GetWindowFromID(e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.windowID : e->button.windowID);
+        int ww = 0, wh = 0; if (!w || !SDL_GetWindowSize(w, &ww, &wh) || ww <= 0 || wh <= 0) return 1;
+        float x = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x, y = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y;
+        g_mouse_x = clamp01(x / (float)ww); g_mouse_y = clamp01(y / (float)wh);
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) g_mouse_down = 1; else if (e->type == SDL_EVENT_MOUSE_BUTTON_UP) g_mouse_down = 0;
+        static int said; if (!said++) LOG("input: the left mouse button touches the game window (gamescope's touch as mouse, or a desktop's mouse)");
+        touch_push();
+        return 1; }
+    default: return 0;
+    }
+}
+
 void front_linux_on_sdl_event(const SDL_Event *e) {
     if (!g_started) return;
+    if (touch_event(e)) return;
     switch (e->type) {
     case SDL_EVENT_GAMEPAD_ADDED: pad_added(e->gdevice.which); break;
     case SDL_EVENT_GAMEPAD_REMOVED: pad_removed(e->gdevice.which); break;
