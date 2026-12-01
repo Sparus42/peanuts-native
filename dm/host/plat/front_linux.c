@@ -25,7 +25,14 @@ __attribute__((weak)) void front_linux_on_sdl_event(const SDL_Event *e) { (void)
 
 static _Atomic int g_guest_done;
 static _Atomic int g_screen_hz;
-static void *guest_thread(void *p) { ((void (*)(void))p)(); atomic_store(&g_guest_done, 1); return NULL; }
+// The guest's main thread gets the alternate signal stack every game thread gets (crash.c crash_thread_init, from hle_thread.c thr_entry): glibc gives a thread none
+// (Bionic gives every thread one), and the rewritten guest code parks registers below sp, where a signal frame on the thread's own stack lands. Without it, each pause
+// signal of a stop of all threads (dm_guest_stop_all: a companion's write) that met the main thread in such a sequence overwrote the parked registers: Super Mario Odyssey
+// faulted in its main thread at random (null reads, a write into its code) while the companion hid its HUD, and within seconds when the stops came every frame
+static void *guest_thread(void *p) {
+    void crash_thread_init(void); crash_thread_init();
+    ((void (*)(void))p)(); atomic_store(&g_guest_done, 1); return NULL;
+}
 
 #if NXHOST_SDL
 static SDL_Window *g_sdl_win;
