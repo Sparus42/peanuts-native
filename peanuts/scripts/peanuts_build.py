@@ -111,8 +111,9 @@ def parse_version(s):
     return int(s)
 
 
-def is_dump(d):
-    return (d / 'base' / 'exefs').is_dir() or (d / 'exefs').is_dir()
+def is_dump(d):   # an update's exefs alone is a dump too: an update carries the whole game's code (scripts/pack_dump.py), as a direct NSP folder with an update has it
+    ups = d / 'updates'
+    return (d / 'base' / 'exefs').is_dir() or (d / 'exefs').is_dir() or (ups.is_dir() and any(v.name.isdigit() and (v / 'exefs').is_dir() for v in ups.iterdir()))
 
 
 def visible(p):
