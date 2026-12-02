@@ -264,7 +264,7 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
                 changes.append(f'renamed the manager to {MANAGER}')
             if manager_art and not dry_run:
                 art = manager_art(get(e, 'appid') & 0xFFFFFFFF) or {}
-                if art.get('icon') and get(e, 'icon', '') != str(art['icon']):
+                if art.get('icon') and not get(e, 'icon', ''):   # an icon the player chose in Steam stays
                     put(e, 'icon', str(art['icon']))
                     changes.append(f'updated {MANAGER}')
         if t == T_MAP and replace_legacy and is_legacy(e):
@@ -288,7 +288,7 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         if art_maker:
             appid = get(e, 'appid') & 0xFFFFFFFF
             w.art = art_maker(appid, w) or w.art
-        if w.art.get('icon'):
+        if w.art.get('icon') and not get(e, 'icon', ''):   # an icon the player chose in Steam stays
             put(e, 'icon', str(w.art['icon']))
         if serialize(e) != before:
             changes.append(f'updated {w.name}')
