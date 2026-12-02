@@ -4,8 +4,8 @@
 # - ~/.local/bin/peanuts, the desktop entry, the settings (~/.config/peanuts)
 # - the data folder (~/.local/share/peanuts: this checkout, built hosts, packs, imported games, fonts, the copied keys, companions, logs) EXCEPT saves/
 # - the build container images (localhost/peanuts-build:*)
-# Saves stay in <data folder>/saves unless --delete-saves is given. --keep-packs keeps the packs (packs/) and the .nup files imported from NSP files
-# (games/), so a reinstall needs no Prepare for them (a host of another shader version asks for their shaders to be rebuilt). Game folders and Lepton are
+# Saves stay in <data folder>/saves unless --delete-saves is given. --keep-packs keeps the packs (packs/), the .nup files imported from NSP files
+# (games/) and the games' mods (mods/), so a reinstall needs no Prepare for them (a host of another shader version asks for their shaders to be rebuilt). Game folders and Lepton are
 # never touched.
 # Usage: uninstall.sh [--delete-saves] [--keep-packs] [--keep-images] [--yes]
 set -euo pipefail
@@ -45,7 +45,7 @@ if [ -z "$yes" ]; then
         case "$ans" in n|N|no|NO) delete_saves=1 ;; esac
     fi
     if [ -z "$keep_packs" ] && [ -d "$data/packs" ]; then
-        read -r -p "Keep your packs and imported game files ($(size "$data/packs" "$data/games")), so a reinstall needs no Prepare? [y/N] " ans
+        read -r -p "Keep your packs, mods and imported game files ($(size "$data/packs" "$data/games" "$data/mods")), so a reinstall needs no Prepare? [y/N] " ans
         case "$ans" in y|Y|yes|YES) keep_packs=1 ;; esac
     fi
 fi
@@ -55,7 +55,7 @@ echo "  - its Steam entries (each game's and Peanuts Native's; other shortcuts s
 echo "  - $HOME/.local/bin/peanuts, its desktop entry, and $(dirname "$config")"
 keep=()
 [ -n "$delete_saves" ] || keep+=(saves)
-[ -z "$keep_packs" ] || keep+=(packs games)
+[ -z "$keep_packs" ] || keep+=(packs games mods)
 if [ ${#keep[@]} -eq 0 ]; then
     echo "  - $data, SAVES INCLUDED"
 else

@@ -59,8 +59,10 @@ def game_language(game, settings, gf):
 
 
 def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
-    """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made"""
-    p = game.pack
+    """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made.
+    The pack is the game's build with mods while code mods are on (library.Game.play_pack), and the romfs of its mods that are on lie over the game's"""
+    from . import mods as modsmod
+    p = game.play_pack
     gf = game.game_file(settings.game(game.title_id).get('game'))
     if p is None or gf is None:
         raise RunError(f'{game.name}: {library.STATE_TEXT.get(game.state, game.state)}. {game.note}')
@@ -91,6 +93,11 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
         env['DM_LANG'] = lang
     env['PN_COMPANION_DIR'] = str(dirs.companions)   # where companion.install puts them (the host's default is only right for the default data folder)
     env.update(hostmod.profile_files(host_dir, game.title_id))
+    if (p.dir / 'profile.bin').is_file():   # a build with mods that adds a module, or has memory numbers of its own, has its own profile (pack_android.py)
+        env['DM_PROFILE_PATH'] = str(p.dir / 'profile.bin')
+    overlay = modsmod.romfs_overlay(modsmod.contributing(game.mods, game.variant_id is not None))
+    if overlay:
+        env['DM_ROMFS_OVERLAY'] = overlay
     env['DM_BUILD_COMMIT'] = host_dir.name
     if prepare:
         _mk(Path(env['DM_CTL']).parent)
