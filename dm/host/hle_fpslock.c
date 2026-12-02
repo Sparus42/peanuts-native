@@ -173,6 +173,7 @@ static const steps_row_t k_steps[] = DM_FPS_STEPS_ROWS;   // PEANUTS: the per-ti
 static int rd(uint64_t a, void *out, size_t n) { return a >= 0x1000 && !plat_mem_read(a, out, n); }
 // PEANUTS: preferred, reviewed Warehouse rows are build-gated and use the host presentation limiter's live target.
 #include "fpslocker_rows.h"
+#include "fps_pace.h"   // PEANUTS: fps_pace_next, a deadline held within one period (GitHub issue #887)
 static void fpslocker_store(uint64_t a, uint32_t value) {
     uint32_t *p = (uint32_t *)(uintptr_t)a;
     dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, value, __ATOMIC_RELAXED);
@@ -631,9 +632,9 @@ static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
 // frame time and less heat in place of a rate that wanders below the game's own.
 // The limit: the launcher's in-game panel while the game runs (nxhost_fps_limit_set), else DM_FPS_LIMIT (the launcher's choice at start, or the player's own line),
 // else the profile's fps_limit (Android only); 0 = none. Only Android waits (fps_limit_wait)
-static _Atomic int g_fps_limit = -1; static const char *g_fps_limit_src;
+static _Atomic int g_fps_limit = -1; static _Atomic uint32_t g_fps_limit_gen; static const char *g_fps_limit_src;   // PEANUTS(upstream-candidate)
 void dm_fps_step_fold(void);
-__attribute__((visibility("default"))) void nxhost_fps_limit_set(int fps) { atomic_store(&g_fps_limit, fps > 0 ? fps : 0); g_fps_limit_src = "the launcher's in-game panel"; LOG("main: frame limit %d fps%s", fps, fps > 0 ? "" : " (none)"); dm_fps_step_fold(); }
+__attribute__((visibility("default"))) void nxhost_fps_limit_set(int fps) { atomic_store(&g_fps_limit, fps > 0 ? fps : 0); atomic_fetch_add(&g_fps_limit_gen, 1); g_fps_limit_src = "the launcher's in-game panel"; LOG("main: frame limit %d fps%s", fps, fps > 0 ? "" : " (none)"); dm_fps_step_fold(); }   // PEANUTS(upstream-candidate)
 static int fps_limit_start(void) {
     const char *e = getenv("DM_FPS_LIMIT"); int l = e ? atoi(e) : PLAT_ANDROID ? DM_GAME_FPS_LIMIT : 0;
     if (l < 0) l = 0;
@@ -717,13 +718,15 @@ static void fps_limit_wait(void) {
     // PEANUTS: Preserve fixed-rate cinematics.
     int fixed = dm_fps_elapsed_step() && (__atomic_load_n((const uint32_t *)(dm_fps_state + 0x24), __ATOMIC_RELAXED) || dm_movie_playing());
     if (fixed) lim = 30;
-    static uint64_t next;
+    static uint64_t next; static uint32_t last_gen;   // PEANUTS(upstream-candidate): reset pacer phase immediately on live panel cap changes
+    uint32_t gen = atomic_load(&g_fps_limit_gen);
+    if (gen != last_gen) { last_gen = gen; next = 0; }
     if (!lim || dm_fps_limit_step()) { next = 0; return; }   // none, or the frame step holds it (dm_fps_limit_step)
     uint64_t now = plat_abs_time(), period = 1000000000ull / (uint64_t)lim;   // the platform's monotonic clock and sleep (plat.h): clock_nanosleep is Linux only
     // PEANUTS: DM_VK_PACE_PANEL: a limit that is the panel's rate or a whole division of it ticks in the panel's measured refreshes (60 on a 59.83 Hz panel: 16.71 ms)
     { uint64_t vka_panel_tick(uint64_t) __attribute__((weak)); if (!fixed && &vka_panel_tick) period = vka_panel_tick(period); }
-    if (next > now && next - now <= period) { plat_wait_until(next); now = next; }
-    next = (next > now || (next && now - next < period / 2) ? next : now) + period;   // keep the phase through small lateness, restart after a long frame
+    uint64_t wake = fps_pace_next(&next, now, period);   // PEANUTS: fps_pace.h
+    if (wake) plat_wait_until(wake);   // PEANUTS: fps_pace.h (#887)
 }
 
 // A step count row (STEPS_I32, a profile's fps_steps): the cap, and the frame limit's whole-vsync rate if lower (dm_fps_limit_step), as the framework's steps a frame. n steps of

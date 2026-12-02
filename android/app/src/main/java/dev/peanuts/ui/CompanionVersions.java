@@ -178,7 +178,8 @@ public final class CompanionVersions {
                 : !installable ? "No checksum, so it cannot be installed. " : isLocal ? "On this device. " : "";
         String line = state + (item.date.isEmpty() ? "" : day(item.date, "d MMM yyyy") + ", ") + size(item.size) + ".";
         String summary = CompanionNotes.summary(item.notes);
-        PUi.Setting s = new PUi.Setting(act, "🖥️", item.version, v -> showVersion(item));
+        PUi.Setting s = new PUi.Setting(act, "", item.version, v -> showVersion(item));
+        Icons.tile((android.widget.TextView) s.view.getChildAt(0), "companion");
         s.value(summary.isEmpty() ? line : line + "\n" + summary);
         if (!isActive) {
             PUi.Kind kind = !isLocal ? PUi.Kind.PRIMARY : PUi.Kind.TONAL;

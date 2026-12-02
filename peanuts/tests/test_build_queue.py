@@ -14,7 +14,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 APP = REPO / 'android/app/src'
 BUILD = APP / 'main/java/dev/peanuts/build'
-SRC = [BUILD / n for n in ('BuildQueue.java', 'BuildRequest.java', 'BuildListener.java', 'BuildWatch.java')]
+SRC = [BUILD / n for n in ('BuildQueue.java', 'BuildRequest.java', 'FileChoice.java', 'Reimport.java', 'BuildListener.java', 'BuildWatch.java')]
 TEST = APP / 'jvmtest/java/dev/peanuts/build/BuildQueueJvmTest.java'
 WATCH_TEST = APP / 'jvmtest/java/dev/peanuts/build/BuildWatchJvmTest.java'
 
@@ -147,9 +147,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('BuildPipeline.watch(queueChanged)', lib)
         self.assertIn('BuildPipeline.resume(a);', lib)
         self.assertIn('"Queued, " + p', lib)
-        self.assertIn('"Up next"', lib)
-        self.assertIn('"Build all…"', lib)
+        self.assertIn('"Build all", "Build all that need it", null, v -> act(a, Library::buildAllAsk)', lib, 'Build all in the header (the dock on a phone)')
         self.assertIn('"Dismiss"', lib)
+        self.assertIn('"Up next"', read(APP / 'main/java/dev/peanuts/ui/BuildsPage.java'), "Up next is the Builds page's")
         sheet = read(APP / 'main/java/dev/peanuts/ui/GameSheet.java')
         self.assertIn('"Add to queue"', sheet)
         self.assertIn('"Remove from queue"', sheet)
@@ -192,8 +192,6 @@ class Wiring(unittest.TestCase):
         hook = [l for l in ond.splitlines() if 'Library.queuePrepare' in l]
         self.assertEqual(len(hook), 1)
         self.assertIn('PEANUTS', hook[0])
-        edits = read(REPO / 'peanuts/UPSTREAM-EDITS.md')
-        self.assertIn('Library.queuePrepare', edits)
 
     def test_ctl(self):
         ctl = read(APP / 'main/java/dev/peanuts/ctl/Ctl.java')

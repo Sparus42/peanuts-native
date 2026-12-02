@@ -293,6 +293,20 @@ public final class UpdateCheckJvmTest {
         eq(false, UpdateCheck.allowedImage("ftp://github.com/x.png", ighub), "no other scheme");
         eq(false, UpdateCheck.allowedImage(null, ighub), "null url");
         eq(false, UpdateCheck.allowedImage("https://github.com/x.png", null), "null source");
+        // PEANUTS begin: a GitHub attachment's redirect to GitHub's own storage, and nothing else of that host
+        String att = "https://github.com/user-attachments/assets/1234", store = "https://" + UpdateCheck.GITHUB_ATTACHMENTS + "/1/x.webp?X-Amz-Signature=1";
+        eq(true, UpdateCheck.allowedImageRedirect(null, att, ighub), "the attachment");
+        eq(true, UpdateCheck.allowedImageRedirect(att, store, ighub), "its storage");
+        eq(false, UpdateCheck.allowedImageRedirect(null, store, ighub), "the storage named directly");
+        eq(false, UpdateCheck.allowedImage(store, ighub), "not in a body");
+        eq(false, UpdateCheck.allowedImageRedirect("https://github.com/a/b/raw/x.png", store, ighub), "not from another page of github.com");
+        eq(false, UpdateCheck.allowedImageRedirect("https://raw.githubusercontent.com/user-attachments/assets/1", store, ighub), "not from another host");
+        eq(false, UpdateCheck.allowedImageRedirect(att, "https://evil.s3.amazonaws.com/x.png", ighub), "not another bucket");
+        eq(false, UpdateCheck.allowedImageRedirect(att, store.replace("https", "http"), ighub), "no cleartext");
+        eq(false, UpdateCheck.allowedImageRedirect(att, "https://" + UpdateCheck.GITHUB_ATTACHMENTS + "@evil.org/x.png", ighub), "no user part");
+        eq(false, UpdateCheck.allowedImageRedirect(att, "https://" + UpdateCheck.GITHUB_ATTACHMENTS + ":8443/x.png", ighub), "no other port");
+        eq(false, UpdateCheck.allowedImageRedirect("https://git.eden-emu.dev/user-attachments/assets/1", store, iforge), "not Forgejo's");
+        // PEANUTS end
         eq("117.7 MB", UpdateCheck.mb(123456789), "size text");
 
         System.out.println("ok " + n);

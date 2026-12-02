@@ -297,6 +297,17 @@ def ue_own_decoder(tid):
     return tid.upper() in _builder_table('PC_REFUSE') or ('/ue_shaders/' in text and tid.upper() not in _builder_table('PC_DECODE'))
 
 
+def guest_vulkan(tid):
+    """Whether the game draws with its own Vulkan (game.tsv guest_vulkan, Hades II): the Android host hands it the device's Vulkan (dm/gfx/vk_android/vka_guest.c),
+    which the Linux host does not have yet, so such a game cannot run here"""
+    from .paths import REPO
+    f = REPO / 'dm/games' / tid.upper() / 'game.tsv'
+    try:
+        return any(line.split('\t', 1)[0] == 'guest_vulkan' for line in f.read_text(encoding='utf-8', errors='replace').splitlines())
+    except OSError:
+        return False
+
+
 def pc_buildable(tid):
     """Whether this device can make the game's pack: every game with a profile (shader_map.tsv). Games with Oodle archives the builder has no checked
     decoder for get the Oodle worker (ue_own_decoder); a game that compiles shaders at run time is booted to capture them (capture_glslc)"""
@@ -319,6 +330,8 @@ def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=Tr
 
 def _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_updates=False):
     tid = game.title_id
+    if guest_vulkan(tid):
+        raise PrepareError(f'{game.name} draws with its own Vulkan, which the Linux host cannot run yet (it plays on Android only for now)')
     if source == 'lepton' or (source == 'auto' and not pc_buildable(tid)):
         if source == 'auto':
             log(f'{game.name}: its shaders need a step on the device, so this device cannot build its pack yet; copying the one from Lepton')
