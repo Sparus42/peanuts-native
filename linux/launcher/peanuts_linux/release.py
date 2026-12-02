@@ -3,9 +3,9 @@ game's profile and nximport_cli, built in CI from the release's tag). Releases a
 this checkout's origin and the upstream Peanuts Native repository, which this port may be merged into); a release counts when it has that archive,
 whatever its tag is called, and the newest published one wins. The manager follows a channel (settings 'channel'):
 
-  release      the newest release (the default): the checkout is moved to its tag and its host downloaded, so nothing is built here
+  release      the newest release (the default of a release package): it is installed, or a git clone moved to its tag and its host downloaded
   prerelease   the same, releases GitHub marks as prereleases included
-  main         origin's main branch, its host built here in the build container (as before releases)
+  main         origin's main branch, its host built here in the build container (a git clone only, and its default)
 
 Two kinds of install:
 - a release package (what testers get; no git): the archive holds the host and the Linux part of the source tree (src/), unpacked into
@@ -37,8 +37,11 @@ class ReleaseError(Exception):
 
 
 def channel(settings):
-    c = settings.get('channel', 'release')
-    return c if c in CHANNELS else 'release'
+    """The settings' channel; without one, release for a release package and main for a git clone (running from the repository follows main)"""
+    c = settings.get('channel')
+    if c in CHANNELS:
+        return c
+    return 'release' if packaged() else 'main'
 
 
 def repo_slug():
