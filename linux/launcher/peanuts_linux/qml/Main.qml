@@ -414,17 +414,150 @@ ApplicationWindow {
                                   KeyNavigation.up: bMain; KeyNavigation.down: bSteam }
                         PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible
                                   onActivated: { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
-                                  KeyNavigation.up: bTry.visible ? bTry : (bMain.visible ? bMain : null); KeyNavigation.down: bComp.visible ? bComp : bLog }
-                        PButton { id: bComp; text: "Install or update the companion"; visible: live.state === "ready"
+                                  KeyNavigation.up: bTry.visible ? bTry : (bMain.visible ? bMain : null); KeyNavigation.down: bMods.visible ? bMods : bComp.visible ? bComp : bLog }
+                        PButton { id: bMods; visible: live.profile
+                                  text: "Mods" + (live.mods ? " (" + live.mods_on + " of " + live.mods + " on)" : "")
+                                  onActivated: stack.push(modsPage, { game: live })
+                                  KeyNavigation.up: bSteam; KeyNavigation.down: bComp.visible ? bComp : bLog }
+                        PButton { id: bComp; text: "Install or update the companion"; visible: live.state === "ready" || live.state === "needs-mod-build"
                                   onActivated: { backend.updateCompanion(live.title_id); stack.push(taskPage) }
-                                  KeyNavigation.up: bSteam; KeyNavigation.down: bLog }
+                                  KeyNavigation.up: bMods.visible ? bMods : bSteam; KeyNavigation.down: bLog }
                         PButton { id: bLog; text: "Last log"; onActivated: stack.push(logPage, { title: live.name, body: backend.lastLog(live.title_id) })
-                                  KeyNavigation.up: bComp.visible ? bComp : bSteam; KeyNavigation.down: bBack }
+                                  KeyNavigation.up: bComp.visible ? bComp : bMods.visible ? bMods : bSteam; KeyNavigation.down: bBack }
                         PButton { id: bBack; text: "Back"; onActivated: stack.pop(); KeyNavigation.up: bLog }
                     }
                     Item { Layout.fillHeight: true }
                     Label { Layout.fillWidth: true; text: backend.message; color: theme.dim; font.pixelSize: theme.font * 0.75; wrapMode: Text.WordWrap }
                 }
+            }
+        }
+    }
+
+    // ---- a game's mods: A turns one on or off, X moves or removes it ----
+    Component {
+        id: modsPage
+        FocusScope {
+            focus: true
+            property var game
+            property var live: {
+                for (var i = 0; i < backend.games.length; i++) if (backend.games[i].title_id === game.title_id) return backend.games[i]
+                return game
+            }
+            // code mods on and their build not ready: it is made when the page is left (so several switches make one build), or with its row
+            property bool needsBuild: live.state === "needs-mod-build"
+            property var mods: { backend.games; return backend.modList(game.title_id) }
+            property var items: mods.map(function (m) { return { kind: "mod", mod: m } })
+                .concat(needsBuild ? [{ kind: "build" }] : [])
+                .concat([{ kind: "add" }, { kind: "back" }])
+            function leave() {
+                if (needsBuild && !backend.busy) { backend.buildMods(live.title_id); stack.replace(taskPage) }
+                else stack.pop()
+            }
+            function act(it) {
+                if (it.kind === "mod") backend.setModEnabled(live.title_id, it.mod.folder, !it.mod.enabled)
+                else if (it.kind === "build") { backend.buildMods(live.title_id); stack.replace(taskPage) }
+                else if (it.kind === "add") stack.push(browsePage, { purpose: "mod:" + live.title_id, mode: "mod",
+                                                                     title: "Choose a mod: its folder, its .zip, or a .pchtxt file", path: "" })
+                else leave()
+            }
+            Keys.onEscapePressed: leave()
+            Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_X && list.currentIndex >= 0 && items[list.currentIndex].kind === "mod") {
+                    stack.push(modPage, { tid: live.title_id, mod: items[list.currentIndex].mod, count: mods.length }); event.accepted = true
+                }
+            }
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.6
+                Label { text: "Mods: " + live.name; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true
+                        Layout.fillWidth: true; elide: Text.ElideRight }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.75
+                        text: "A mod higher in the list wins a file two mods change. Mods that change files apply from the game's next start; mods that change "
+                              + "its code need a build with them (a few minutes), and the game starts only with that build while they are on." }
+                ListView {
+                    id: list
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    focus: true; clip: true
+                    spacing: theme.pad * 0.3
+                    model: items
+                    keyNavigationWraps: false
+                    property int keep: 0
+                    onModelChanged: currentIndex = Math.min(keep, items.length - 1)
+                    Keys.onReturnPressed: { keep = currentIndex; act(items[currentIndex]) }
+                    highlightMoveDuration: 60
+                    delegate: Rectangle {
+                        width: list.width
+                        height: col.implicitHeight + theme.pad * 0.8
+                        radius: theme.pad / 2
+                        property bool current: ListView.isCurrentItem && list.activeFocus
+                        property var m: modelData.mod
+                        color: current ? theme.cardHi : theme.card
+                        border.width: current ? 3 : 0; border.color: theme.accent
+                        ColumnLayout {
+                            id: col
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: theme.pad * 0.7
+                            spacing: 2
+                            Label {
+                                Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: theme.font * 0.95; font.bold: true
+                                color: modelData.kind === "mod" && !m.enabled ? theme.dim : theme.text
+                                text: modelData.kind === "mod" ? (m.enabled ? "\u25CF  " : "\u25CB  ") + m.name
+                                    : modelData.kind === "build" ? "Build with mods now"
+                                    : modelData.kind === "add" ? "Add a mod\u2026" : "Back"
+                            }
+                            Label {
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: theme.font * 0.72
+                                visible: text !== ""
+                                color: modelData.kind === "build" ? theme.warn : modelData.kind === "mod" && m.enabled ? theme.good : theme.dim
+                                text: modelData.kind === "mod"
+                                      ? (m.enabled ? "On" : "Off") + "  \u00B7  " + [m.code ? "changes the game's code" : "", m.romfs ? "files" : "",
+                                                                                     m.cheats ? "cheats (not used on Linux yet)" : ""].filter(function (x) { return x }).join(", ")
+                                      : modelData.kind === "build" ? (live.variant_problem === "not built" ? "The code mods that are on need a build of the game with them (a few minutes)"
+                                                                     : "Their build is " + live.variant_problem) + ". It also starts when you leave this page."
+                                      : modelData.kind === "add" ? "A mod's folder (romfs/, exefs/ inside), an Atmosphère or yuzu/Eden layout, its .zip, or a .pchtxt patch" : ""
+                            }
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: { list.currentIndex = index; list.forceActiveFocus() }
+                                    onDoubleClicked: { list.keep = index; act(modelData) } }
+                    }
+                    Label {
+                        anchors.centerIn: parent; visible: mods.length === 0; width: parent.width * 0.7
+                        horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.85
+                        text: "No mods yet."
+                    }
+                }
+                Label { Layout.fillWidth: true; text: backend.message; visible: text !== ""; color: theme.dim; font.pixelSize: theme.font * 0.75; elide: Text.ElideRight }
+                Label { text: "A: on or off   X: move or remove   B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+            }
+        }
+    }
+
+    // ---- one mod's actions ----
+    Component {
+        id: modPage
+        FocusScope {
+            focus: true
+            property string tid
+            property var mod
+            property int count
+            property bool confirm: false
+            property var items: confirm ? [{ name: "Remove " + mod.name + " (its files are deleted)", kind: "remove" }, { name: "Keep it", kind: "back" }]
+                : (mod.order > 0 ? [{ name: "Move up (wins over more mods)", kind: "up" }] : [])
+                  .concat(mod.order < count - 1 ? [{ name: "Move down", kind: "down" }] : [])
+                  .concat([{ name: "Remove\u2026", kind: "confirm" }, { name: "Back", kind: "back" }])
+            function act(it) {
+                if (it.kind === "up" || it.kind === "down") { backend.moveMod(tid, mod.folder, it.kind === "up" ? -1 : 1); stack.pop() }
+                else if (it.kind === "confirm") confirm = true
+                else if (it.kind === "remove") { backend.removeMod(tid, mod.folder); stack.pop() }
+                else stack.pop()
+            }
+            Keys.onEscapePressed: stack.pop()
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.6
+                Label { text: mod.name; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                Label { text: "Place " + (mod.order + 1) + " of " + count + (mod.enabled ? ", on" : ", off"); color: theme.dim; font.pixelSize: theme.font * 0.8 }
+                PList { Layout.fillWidth: true; Layout.fillHeight: true; focus: true; model: items; onPicked: (it) => act(it) }
             }
         }
     }

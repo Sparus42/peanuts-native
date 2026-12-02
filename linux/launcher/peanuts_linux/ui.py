@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, prepare, release as relmod, setup as setupmod, steam
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, setup as setupmod, steam
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -151,9 +151,9 @@ class Backend(QObject):
         if g.state in (library.NO_PROFILE, library.NO_FILE):
             return ''
         if prepare.pc_buildable(g.title_id):
-            return 'Build again' if g.state == library.READY else 'Prepare'
+            return 'Build again' if g.state in (library.READY, library.NEEDS_MOD_BUILD) else 'Prepare'
         if g.lepton_pack is not None:
-            return 'Copy the pack from Lepton' + (' again' if g.state == library.READY else '')
+            return 'Copy the pack from Lepton' + (' again' if g.state in (library.READY, library.NEEDS_MOD_BUILD) else '')
         return ''
 
     # ---- tasks (one at a time, off the UI thread) ----
@@ -200,7 +200,7 @@ class Backend(QObject):
             return []
         games = library.scan(self.settings, self.dirs, self.lepton)
         want = [steam.Wanted(t, g.name, {'_icon': g.icon}) for t, g in sorted(games.items())
-                if g.state in (library.READY, library.NEEDS_SHADERS) and self.settings.game(t).get('steam', True)]
+                if g.state in library.IN_STEAM and self.settings.game(t).get('steam', True)]
         changes, self._restart = steam.sync_steam(cfg, str(exe_path()), want, log=log,
                                                   art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
                                                   manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
@@ -257,6 +257,56 @@ class Backend(QObject):
     def updateCompanion(self, tid):
         from . import companion
         self._start('Companion', lambda log: (companion.install(tid, self.dirs, log), 'Done')[1])
+
+    # ---- mods ----
+    @Slot(str, result='QVariantList')
+    def modList(self, tid):
+        return [m.to_json() for m in modsmod.listing(self.dirs, tid)]
+
+    def _mods_changed(self, fn):
+        try:
+            fn()
+        except (modsmod.ModError, OSError) as e:
+            self._set_message(str(e))
+        self.refresh()
+
+    @Slot(str, str, bool)
+    def setModEnabled(self, tid, folder, on):
+        self._mods_changed(lambda: modsmod.set_enabled(self.dirs, tid, folder, on))
+
+    @Slot(str, str, int)
+    def moveMod(self, tid, folder, delta):
+        self._mods_changed(lambda: modsmod.move(self.dirs, tid, folder, delta))
+
+    @Slot(str, str)
+    def removeMod(self, tid, folder):
+        self._mods_changed(lambda: modsmod.remove(self.dirs, tid, folder, log=lambda m: None, background=True))
+
+    @Slot(str)
+    def buildMods(self, tid):
+        g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
+        if g is None:
+            return
+
+        def fn(log):
+            modsmod.build_variant(g, self.settings, self.dirs, log)
+            return 'Build with mods ready: start the game from Steam'
+        self._start(f'{g.name}: building with mods', fn)
+
+    def _install_mod(self, tid, path):
+        g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
+        if g is None:
+            return f'{tid} is not in the library'
+        if self._busy:
+            return 'Wait for the task that is running'
+
+        def fn(log):
+            m = modsmod.install(self.dirs, tid, path, g.pack, log)
+            if m.kind != modsmod.KIND_CODE:
+                return f'{m.name} installed: it is on from the game\'s next start'
+            return f'{m.name} installed. It changes the game\'s code, so the game needs a build with it: it starts when you leave the Mods page'
+        self._start(f'{g.name}: installing a mod', fn)
+        return 'task'
 
     @Slot(str, bool)
     def setSteam(self, tid, on):
@@ -316,11 +366,11 @@ class Backend(QObject):
 
     @Slot(str, str, result='QVariantList')
     def listDir(self, path, mode):
-        """A folder's entries for the browser: folders first, then the files the mode takes (file: any file; any: .zip files; dir: none).
-        mode any and dir begin with a row that chooses the folder itself"""
+        """A folder's entries for the browser: folders first, then the files the mode takes (file: any file; any: .zip files; mod: .zip and .pchtxt
+        files; dir: none). mode any, mod and dir begin with a row that chooses the folder itself"""
         d = Path(path)
         out = []
-        if mode in ('dir', 'any'):
+        if mode in ('dir', 'any', 'mod'):
             out.append({'name': 'Use this folder', 'path': str(d), 'kind': 'use'})
         try:
             entries = sorted(d.iterdir(), key=lambda p: p.name.lower())
@@ -333,7 +383,7 @@ class Backend(QObject):
             try:
                 if e.is_dir():
                     dirs.append({'name': e.name + '/', 'path': str(e), 'kind': 'dir'})
-                elif mode == 'file' or (mode == 'any' and e.suffix.lower() in setupmod.FIRMWARE_EXT):
+                elif mode == 'file' or (mode == 'any' and e.suffix.lower() in setupmod.FIRMWARE_EXT) or (mode == 'mod' and e.suffix.lower() in ('.zip', '.pchtxt')):
                     files.append({'name': e.name, 'path': str(e), 'kind': 'file'})
             except OSError:
                 continue
@@ -349,6 +399,8 @@ class Backend(QObject):
     def choose(self, purpose, path):
         """The browser's choice: '' when it is done, 'task' when it started a task (shown on the task page), else what went wrong"""
         try:
+            if purpose.startswith('mod:'):
+                return self._install_mod(purpose[4:], path)
             if purpose == 'keys':
                 setupmod.import_keys(self.settings, self.dirs, path)
             elif purpose == 'gamedir':

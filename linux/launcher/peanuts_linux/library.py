@@ -8,8 +8,10 @@ from .paths import REPO
 GAME_EXT = ('.nup', '.nsp', '.xci', '.nsz', '.xcz')
 
 READY, NEEDS_PACK, NEEDS_SHADERS, NEEDS_NUP, NO_PROFILE, NO_FILE = 'ready', 'needs-pack', 'needs-shaders', 'needs-import', 'no-profile', 'no-game-file'
+NEEDS_MOD_BUILD = 'needs-mod-build'
 STATE_TEXT = {READY: 'Ready', NEEDS_PACK: 'Prepare', NEEDS_SHADERS: 'Shaders need rebuilding', NEEDS_NUP: 'Prepare (import)',
-              NO_PROFILE: 'No profile', NO_FILE: 'Game file missing'}
+              NO_PROFILE: 'No profile', NO_FILE: 'Game file missing', NEEDS_MOD_BUILD: 'Build with mods'}
+IN_STEAM = (READY, NEEDS_SHADERS, NEEDS_MOD_BUILD)   # the states that keep (or get) a Steam entry
 
 
 def profile_dir(tid):
@@ -60,6 +62,15 @@ class Game:
         self.icon = None         # bytes or a Path
         self.state = None
         self.note = ''
+        self.mods = []           # mods.Mod of this title, in order
+        self.variant_id = None   # the build with the code mods that are on (mods.variant_id), None when none is on
+        self.variant = None      # its Pack once it can be played
+        self.variant_problem = None
+
+    @property
+    def play_pack(self):
+        """The pack a start takes: the build with mods while code mods are on, else the game's own"""
+        return self.variant if self.variant_id else self.pack
 
     @property
     def name(self):
@@ -94,7 +105,9 @@ class Game:
                 'note': self.note, 'files': [str(f.path) for f in self.files],
                 'pack': str(self.pack.dir) if self.pack else None, 'pack_source': self.pack_source,
                 'lepton_pack': str(self.lepton_pack.dir) if self.lepton_pack else None,
-                'profile': profile_dir(self.title_id) is not None}
+                'profile': profile_dir(self.title_id) is not None,
+                'mods': len(self.mods), 'mods_on': sum(1 for m in self.mods if m.enabled), 'variant': self.variant_id,
+                'variant_problem': self.variant_problem}
 
 
 def walk(roots, depth=2):
@@ -143,6 +156,8 @@ def evaluate(g, settings, dirs, lepton, chain=None):
     lp = packmod.find(lepton.pack(g.title_id)) if lepton is not None else None
     g.lepton_pack = lp
     g.pack, g.pack_source = (own, 'own') if own else (None, None)
+    from . import mods as modsmod
+    g.mods = modsmod.listing(dirs, g.title_id)
     for f in g.files:
         if g.icon is None and f.meta('icon'):
             g.icon = f.meta('icon')
@@ -170,4 +185,10 @@ def evaluate(g, settings, dirs, lepton, chain=None):
         g.note = f'The pack\'s shaders are version {g.pack.shader_version or "none"}, this host needs {chain}'
         return g
     g.state, g.note = READY, ''
+    g.variant_id, g.variant, g.variant_problem = modsmod.status(dirs, g, g.mods)
+    if g.variant_id and g.variant is None:
+        g.state = NEEDS_MOD_BUILD
+        g.note = (('Code mods are on, so the game needs a build with them' if g.variant_problem == 'not built' else
+                   f'Code mods are on, and their build is {g.variant_problem}') + ': make it on the Mods page, or turn them off. Until then the game '
+                  'does not start, so a save made with the mods is never played without them')
     return g

@@ -78,7 +78,7 @@ peanuts steam restart                                    # (or restart Steam) to
 It removes the Steam entries the manager made (each game's and Peanuts Native's, with their artwork; `shortcuts.vdf` is backed up and other shortcuts stay),
 `~/.local/bin/peanuts`, the desktop entry, the settings, the data folder (the checkout, hosts, packs, imported games, fonts, the copied keys, companions, logs)
 and the build container images. **Your saves stay** in `~/.local/share/peanuts/saves`, where a new install finds them; `--delete-saves` removes them too,
-`--keep-packs` keeps the packs and the `.nup` files imported from NSP files (so a reinstall needs no Prepare for those games), `--keep-images` keeps the
+`--keep-packs` keeps the packs, the games' mods and the `.nup` files imported from NSP files (so a reinstall needs no Prepare for those games), `--keep-images` keeps the
 container images. Game folders and Lepton are never touched.
 
 ## Commands
@@ -89,6 +89,7 @@ container images. Game folders and Lepton are never touched.
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
 | `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
+| `peanuts mods <title ID> [list \| add <folder, .zip or .pchtxt> \| on \| off \| up \| down \| remove <mod> \| build]` | a game's mods ([Mods](#mods)): `build` makes the build with the code mods that are on |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept); `build` always builds here |
 | `peanuts update [--channel release\|prerelease\|main] [--to <tag>] [--list] [--no-steam] [-j N]` | what `Update Peanuts` does: the newest release and its prebuilt host (or main, built here), then `steam sync`; `--to` goes to a given release |
@@ -125,6 +126,7 @@ Everything the manager writes is under `~/.local/share/peanuts` (`PEANUTS_DATA`)
 | `firmware/fonts/` | the firmware's shared fonts (`DM_FONT_DIR`), with the system data the importer takes beside them in `firmware/` (an older install's `fonts/` is used while it is the only one) |
 | `importer-build/` | the importer (`nximport_cli`), built in the container to read a firmware |
 | `companions/` | Eden Duo packages (the host's default search folder, [companions/README.md](../companions/README.md)) |
+| `mods/<title ID>/<mod>/` | each game's mods ([Mods](#mods)); `packs/<title ID>-mod-<hash>` are their builds with code mods |
 | `logs/` | one log per start |
 
 ## Building a pack
@@ -168,6 +170,30 @@ writes `shortcuts.vdf` itself, and a new entry gets the app id Steam picks. Othe
 Steam update), the sync writes the file, which Steam reads only when it starts: then **Restart Steam** (in Game Mode that restarts the session, about 20 s).
 Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
+
+## Mods
+
+A game's page has **Mods**, where mods are added (a mod's folder, its `.zip`, or a single `.pchtxt` patch, chosen with the file browser), turned on and
+off (A), moved up or down and removed (X). The mods work as in the Android app (`android/app/.../dev/peanuts/mods`), and are kept in the same shape: a folder
+per mod in `mods/<title ID>/` with `romfs/`, `exefs/`, `exefs_patches/<set>/` and `cheats/` and the same `mod.json`. A folder put there by hand counts too (on,
+after the others). [mods.py](peanuts_linux/mods.py) has the details.
+
+- **Installing** recognises the Atmosphère layout (`atmosphere/contents/<title ID>/romfs`, `atmosphere/exefs_patches/<set>/<build id>.ips`), yuzu / Eden's
+  (`load/<title ID>/<mod>/romfs`, `exefs/*.pchtxt`), a bare mod folder, and those inside the folders a zip wraps them in. A mod for another game (its title
+  ID folder or `main.npdm`) is refused, and so is one whose patches are all for another build of the game; a download that holds several mods asks for the
+  one to install. `.7z` and `.rar` files have to be unpacked first.
+- **Files mods** (romfs) apply from the game's next start: the host reads their `romfs/` folders over the game's own (`DM_ROMFS_OVERLAY`), and the mod
+  higher in the list wins a file two mods change.
+- **Code mods** (an `exefs/` module such as `main` or `subsdk1`, IPS / IPS32 patches, or `.pchtxt` patches, which are made into IPS32 at the build, read as
+  yuzu reads them) need a build of the game with them: `pack_android.py --modules / --mod-exefs / --mod-patches` in the build container, into a pack of its
+  own (`packs/<title ID>-mod-<hash>`), so the game's own pack stays and turning the mods off needs no build. It starts from the game's rewritten modules and
+  its shader cache, so only the code a mod changes is rewritten (a few minutes). It starts by itself when the Mods page is left with code mods on and no build
+  for them (or with **Build with mods now**, or `peanuts mods <title ID> build`), and Prepare makes it after the game's own pack. While code mods are on, the
+  game starts only with their build (the state **Build with mods** until it is made): played without its code, a code mod's save can be written over
+  before the first picture, as the Android app found. A code mod's own romfs applies only with that build, for the same reason. Modules a mod's hook
+  framework patches at run time (exlaunch) do not work, as on Android.
+- **Cheats** in a mod's `cheats/` are kept but not used yet: the Linux host has no in-game cheats menu, and code cheats need the Android path
+  (`dm/peanuts/peanuts_cheats.h`).
 
 ## Unreal games
 

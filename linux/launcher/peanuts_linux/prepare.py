@@ -218,6 +218,7 @@ def capture_glslc(game, settings, dirs, log=print, jobs=None, try_updates=False)
         hd = hostmod.build(dirs, log=log, jobs=jobs)
     g = library.scan(settings, dirs, None).get(tid) or game   # the .nup an NSP import has just made
     g.pack = packmod.Pack(pre)
+    g.mods, g.variant_id = [], None   # the game as it is: no mods in the capture
     argv, env, problems = runmod.environment(g, settings, dirs, None, hd, log=log, prepare=False)
     argv[-1] = str(pre)
     part, rd = work / 'glslc_capture.partial', work / 'capture-run'
@@ -329,6 +330,14 @@ def _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_upd
             log(f'[RED] building with update v{unknown_updates(game)[-1]}, which the profile has no build for: untested; Prepare again without it if the game fails')
         build_pack(game, settings, dirs, log, jobs, try_updates)
         how = 'built'
+        from . import mods as modsmod
+        if modsmod.code_mods(modsmod.listing(dirs, tid)):   # the build with the code mods that are on follows the game's own
+            try:
+                modsmod.build_variant(game, settings, dirs, log, jobs)
+                how += ', with its code mods too'
+            except modsmod.ModError as e:
+                log(f'[RED] build with mods: {e}')
+                how += f'; the build with its code mods failed: {e}'
     if companion:
         from . import companion as comp
         try:

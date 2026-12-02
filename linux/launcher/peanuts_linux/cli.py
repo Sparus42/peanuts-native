@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
+from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
 from .paths import Dirs, REPO, Settings
 
 
@@ -124,6 +124,45 @@ def cmd_prepare(args):
     return 0
 
 
+def cmd_mods(args):
+    """A game's mods: list them, add one (a folder, .zip or .pchtxt), turn one on or off, move it, remove it, or make the build with the code mods that are on"""
+    s, d, lp = context(args)
+    g = library.scan(s, d, lp).get(args.title_id.upper())
+    if g is None:
+        print(f'{args.title_id} is not in the library', file=sys.stderr)
+        return 1
+    tid, a, name = g.title_id, args.action, args.name
+    try:
+        if a in ('add', 'on', 'off', 'up', 'down', 'remove') and not name:
+            raise modsmod.ModError(f'mods {a} needs ' + ('a folder, .zip or .pchtxt file' if a == 'add' else 'the mod\'s folder name (peanuts mods <title ID> lists them)'))
+        if a == 'add':
+            m = modsmod.install(d, tid, name, g.pack)
+            if m.kind == modsmod.KIND_CODE:
+                print(f'{m.name} changes the game\'s code: make the build with mods with `peanuts mods {tid} build`')
+        elif a in ('on', 'off'):
+            modsmod.set_enabled(d, tid, name, a == 'on')
+        elif a in ('up', 'down'):
+            modsmod.move(d, tid, name, -1 if a == 'up' else 1)
+        elif a == 'remove':
+            modsmod.remove(d, tid, name)
+        elif a == 'build':
+            if modsmod.build_variant(g, s, d, jobs=args.jobs) is None:
+                print('no code mod is on: nothing to build')
+            return 0
+    except (modsmod.ModError, prepare.PrepareError, hostmod.HostError, OSError) as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
+    g = library.scan(s, d, lp).get(tid)
+    if not g.mods:
+        print(f'{g.name} has no mods (peanuts mods {tid} add <folder, .zip or .pchtxt>)')
+    for m in g.mods:
+        parts = [p for p, on in (('romfs', m.has_romfs()), ('code', m.kind == modsmod.KIND_CODE), ('cheats', m.has_cheats())) if on]
+        print(f'{m.order + 1:2}. {"on " if m.enabled else "off"}  {m.folder}' + (f' ({", ".join(parts)})' if parts else ''))
+    if g.variant_id:
+        print(f'build with mods: {"ready" if g.variant else g.variant_problem} ({g.variant_id})')
+    return 0
+
+
 def cmd_companion(args):
     s, d, lp = context(args)
     try:
@@ -192,7 +231,7 @@ def turned_off(s):
 def wanted(s, d, lp):
     games = library.scan(s, d, lp)
     return games, [steam.Wanted(t, g.name, {'_icon': g.icon}) for t, g in sorted(games.items())
-                   if g.state in (library.READY, library.NEEDS_SHADERS) and s.game(t).get('steam', True)]
+                   if g.state in library.IN_STEAM and s.game(t).get('steam', True)]
 
 
 def cmd_update(args):
@@ -319,6 +358,12 @@ def main(argv=None):
     p.add_argument('--updates', choices=('ask', 'skip', 'try'), default='ask',
                    help='updates the profile has no build for: ask (on a terminal; else skip), skip them, or try building with the newest (untested)')
     p.set_defaults(fn=cmd_prepare)
+    p = sub.add_parser('mods', help='a game\'s mods: list, add <folder, .zip or .pchtxt>, on|off|up|down|remove <mod>, build (the build with its code mods)')
+    p.add_argument('title_id')
+    p.add_argument('action', choices=('list', 'add', 'on', 'off', 'up', 'down', 'remove', 'build'), nargs='?', default='list')
+    p.add_argument('name', nargs='?', help='the mod\'s folder name; for add, what to install')
+    p.add_argument('-j', '--jobs', type=int)
+    p.set_defaults(fn=cmd_mods)
     p = sub.add_parser('companion', help='install or update a game\'s Eden Duo companion (its module built for linux-aarch64)')
     p.add_argument('title_id')
     p.set_defaults(fn=cmd_companion)
