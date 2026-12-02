@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 REPO = HERE.parents[2]
 
-from peanuts_linux import host, library, nupinfo, pack, paths, prepare, run, setup, steam, lepton as leptonmod  # noqa: E402
+from peanuts_linux import host, library, nupinfo, pack, paths, prepare, run, setup, steam, steamlive, lepton as leptonmod  # noqa: E402
 
 TID = '010028600EBDA000'   # a profile the repository has (Super Mario 3D World + Bowser's Fury)
 
@@ -244,6 +244,42 @@ class TestSetup(Fixture):
         self.assertEqual(setup.status(self.settings, self.dirs, self.lepton)['missing'], ['host'])
 
 
+class FakeSteam:
+    """Stands in for the running Steam's SteamClient.Apps: keeps its shortcuts and writes them to shortcuts.vdf after each change, as Steam does
+    (it quotes the exe itself, names a new shortcut after its exe and drops the launch options it is given)"""
+
+    def __init__(self, path, fail=None):
+        self.path, self.fail, self.calls, self.added = path, fail, [], []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def call(self, fn, *args):
+        self.calls.append((fn,) + args)
+        if fn == self.fail:
+            raise steamlive.LiveError(f'{fn} failed')
+        top = steam.load(self.path)
+        sc = top[0][2]
+        by = {steam.get(e, 'appid') & 0xFFFFFFFF: e for _, _, e in sc}
+        out = None
+        if fn == 'AddShortcut':
+            out = 0x90000000 + len(self.added)
+            self.added.append(out)
+            sc.append((steam.T_MAP, str(len(sc)).encode(), steam.new_entry(out, Path(args[1]).name, f'"{args[1]}"', f'"{args[2]}"', '', '')))
+        elif fn == 'RemoveShortcut':
+            top[0] = (top[0][0], top[0][1], [(t, str(i).encode(), e) for i, (t, _, e) in
+                                              enumerate(x for x in sc if steam.get(x[2], 'appid') & 0xFFFFFFFF != args[0])])
+        elif fn != 'SetCustomArtworkForApp':
+            key = {'SetShortcutName': 'AppName', 'SetShortcutExe': 'Exe', 'SetShortcutStartDir': 'StartDir', 'SetShortcutIcon': 'icon',
+                   'SetShortcutLaunchOptions': 'LaunchOptions'}[fn]
+            steam.put(by[args[0]], key, args[1])
+        steam.write(self.path, top)
+        return out
+
+
 class TestSteam(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -269,6 +305,8 @@ class TestSteam(unittest.TestCase):
         ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')])
         self.assertEqual(ch, ['added Mario', 'added FE', 'added Peanuts Native'])
         self.assertEqual(len(list(self.cfg.glob('shortcuts.vdf.peanuts-*'))), 1)
+        # a new game counts as just played, so Steam's home screen shows it first
+        self.assertGreater(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][1][2], 'LastPlayTime'), 1700000000)
         ents = steam.entries(self.cfg)
         self.assertEqual([(n, t) for _, n, t in ents], [('Foo', None), ('Mario', TID), ('FE', '010055D009F78000'), ('Peanuts Native', 'ui')])
         # again: nothing to do
@@ -338,6 +376,48 @@ class TestSteam(unittest.TestCase):
         self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')]), [])
         self.assertEqual([t for _, _, t in steam.entries(self.cfg)], [TID, 'ui'])
         self.assertTrue(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'LaunchOptions').startswith('/usr/libexec/armada/'))
+
+    def test_live(self):
+        """While Steam runs, sync goes through Steam's own calls (here a stand-in that keeps shortcuts.vdf the way Steam does) and writes no file itself"""
+        self.other_entry()
+        fake = FakeSteam(self.cfg / 'shortcuts.vdf')
+        art = lambda a, w: {'icon': self.cfg / f'{a}_icon.png', 'portrait': self.write_png(f'{a}p.png')}
+        ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], art_maker=art, live=fake)
+        self.assertEqual(ch, ['added Mario', 'added Peanuts Native'])
+        mario = fake.added[0]
+        self.assertIn(('AddShortcut', 'Mario', '/p/peanuts', '/p/', f'run {TID}'), fake.calls)
+        self.assertIn(('SetShortcutStartDir', mario, '"/p/"'), fake.calls)
+        self.assertIn(('SetShortcutIcon', mario, str(self.cfg / f'{mario}_icon.png')), fake.calls)
+        self.assertEqual([c[0] for c in fake.calls if c[0] == 'SetCustomArtworkForApp'], ['SetCustomArtworkForApp'])
+        self.assertEqual([(a, n, t) for a, n, t in steam.entries(self.cfg)], [(steam.appid_for('"/usr/bin/foo"', 'Foo'), 'Foo', None),
+                                                                              (mario, 'Mario', TID), (fake.added[1], 'Peanuts Native', 'ui')])
+        # what Steam wrote is up to date; a rename and a removal go through Steam too, and the removed game's artwork goes
+        fake.calls.clear()
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], live=fake), [])
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Super Mario')], live=fake), ['updated Super Mario'])
+        self.assertEqual(fake.calls, [('SetShortcutName', mario, 'Super Mario')])
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [], live=fake, remove=None), ['removed Super Mario'])
+        self.assertEqual(fake.calls[-1], ('RemoveShortcut', mario))
+        self.assertFalse((self.cfg / f'grid/{mario}p.png').exists())
+
+    def test_live_fallback(self):
+        """When Steam's debug port is closed, or a live call fails, sync_steam writes the file and says Steam needs a restart"""
+        from unittest import mock
+        with mock.patch.object(steamlive.Steam, 'connect', return_value=None):
+            self.assertEqual(steam.sync_steam(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False), (['added Mario'], True))
+        broken = FakeSteam(self.cfg / 'shortcuts.vdf', fail='AddShortcut')
+        logs = []
+        with mock.patch.object(steamlive.Steam, 'connect', return_value=broken), mock.patch.object(steam.time, 'sleep'):
+            ch, restart = steam.sync_steam(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')],
+                                           manager=False, log=logs.append)
+        self.assertEqual((ch, restart), (['added FE'], True))
+        self.assertIn('writing shortcuts.vdf instead', logs[0])
+        self.assertEqual([t for _, _, t in steam.entries(self.cfg)], [TID, '010055D009F78000'])
+
+    def write_png(self, name):
+        (self.cfg / 'grid').mkdir(exist_ok=True)
+        (self.cfg / 'grid' / name).write_bytes(b'\x89PNG fake')
+        return self.cfg / 'grid' / name
 
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)

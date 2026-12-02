@@ -2,7 +2,9 @@
 
 A Peanuts entry is one whose LaunchOptions are `run <title ID>` and whose Exe is a `peanuts` launcher; sync() adds, updates and removes only those, and keeps
 every other entry and every field it does not set (play time, tags, Steam's own fields) as it was. Each write keeps a backup of the file beside it first.
-Steam reads shortcuts.vdf when it starts, so a change shows after Steam restarts."""
+Steam reads shortcuts.vdf when it starts, so a change written there shows after Steam restarts. While Steam runs with its debug port open (ArmadaOS opens it), sync goes
+through Steam's own shortcut calls instead (steamlive), Steam writes the file itself, and the change shows at once (sync_steam)."""
+import base64
 import os
 import re
 import shutil
@@ -12,6 +14,7 @@ import zlib
 from pathlib import Path
 
 from . import lepton as leptonmod
+from . import steamlive
 
 T_MAP, T_STR, T_INT, T_FLOAT, T_PTR, T_WSTR, T_COLOR, T_U64, T_END, T_I64 = 0, 1, 2, 3, 4, 5, 6, 7, 8, 10
 # ArmadaOS rewrites a shortcut's launch options after Steam starts ("/usr/libexec/armada/armada-game-launch %command% run <id>"): match the end
@@ -230,15 +233,18 @@ class Wanted:
         self.tid, self.name, self.art = tid.upper(), name, art or {}
 
 
-def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=False, manager_art=None, remove=None):
+def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, replace_legacy=False, manager_art=None, remove=None, live=None):
     """Makes the Peanuts entries of config/shortcuts.vdf the wanted ones (and the manager's own when manager). art_maker(appid, Wanted) -> {kind: path}
     writes artwork into config/grid. replace_legacy: hand-made "Peanuts: <game>" script shortcuts go (is_legacy; off by default: only the very first install had them). remove: the title IDs whose entries go when they are not wanted (the games turned off in Steam); an entry of a game this library does not have
     ready (a memory card that is out, a game not prepared in this data folder) stays. None: every entry that is not wanted goes.
+    live: a steamlive.Steam: the changes go through it (Steam then writes the file) instead of into the file; raises steamlive.LiveError when a call fails.
     Returns a list of what changed ('added X', 'updated X', 'removed X')"""
     config = Path(config)
     path = config / 'shortcuts.vdf'
     top = load(path)
     sc = top[0][2]
+    was = {get(e, 'appid', 0) & 0xFFFFFFFF: list(e) for t, _, e in sc if t == T_MAP}
+    adds = []   # live: (name, launch options, art maker) of the entries Steam adds
     exe_q = f'"{exe}"'
     start = f'"{Path(exe).parent}/"'
     want = {w.tid: w for w in wanted}
@@ -290,12 +296,20 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
     for tid, w in want.items():
         if tid in seen:
             continue
+        changes.append(f'added {w.name}')
+        if live:
+            adds.append((w.name, f'run {tid}', (lambda appid, w=w: art_maker(appid, w)) if art_maker else None))
+            continue
         appid = appid_for(exe_q, w.name)
         if art_maker:
             w.art = art_maker(appid, w) or w.art
-        keep.append((T_MAP, b'', new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')))
-        changes.append(f'added {w.name}')
-    if manager and not have_manager:
+        e = new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')
+        put(e, 'LastPlayTime', int(time.time()))   # as if just played: Steam's home screen shows it first, like a game just bought
+        keep.append((T_MAP, b'', e))
+    if manager and not have_manager and live:
+        adds.append((MANAGER, 'ui', manager_art if not dry_run else None))
+        changes.append(f'added {MANAGER}')
+    elif manager and not have_manager:
         appid = appid_for(exe_q, MANAGER)
         art = (manager_art(appid) or {}) if manager_art and not dry_run else {}
         keep.append((T_MAP, b'', new_entry(appid, MANAGER, exe_q, start, str(art.get('icon', '')), 'ui')))
@@ -305,23 +319,88 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
     if changes and not dry_run:
         config.mkdir(parents=True, exist_ok=True)
         backup(path)
-        write(path, top)
+        if live:
+            _apply_live(live, path, was, [e for t, _, e in keep if t == T_MAP], adds, exe, start)
+        else:
+            write(path, top)
     return changes
 
 
-def remove_all(config, dry_run=False):
+# Steam's artwork kinds (SetCustomArtworkForApp): the art module's portrait, wide grid and hero
+LIVE_ART = {'portrait': 0, 'hero': 1, 'grid': 3}
+
+
+def _apply_live(live, path, before, after, adds, exe, start_q):
+    """Makes the running Steam's shortcuts what sync worked out: before {appid: entry} -> after [entry] plus adds. The Set calls store their value as it
+    is (so Exe and StartDir go in quoted, as in the file); AddShortcut quotes the exe itself, and names the shortcut after it and drops the launch options
+    whatever it is given, so those are set after it is added"""
+    mtime = path.stat().st_mtime_ns if path.exists() else 0
+    now = {get(e, 'appid', 0) & 0xFFFFFFFF: e for e in after}
+    for appid in before:
+        if appid not in now:
+            live.call('RemoveShortcut', appid)
+            drop_art(path.parent / 'grid', appid)
+    for appid, e in now.items():
+        old = before.get(appid)
+        if old is None:
+            continue
+        for key, fn in (('AppName', 'SetShortcutName'), ('Exe', 'SetShortcutExe'), ('StartDir', 'SetShortcutStartDir'), ('icon', 'SetShortcutIcon')):
+            if get(e, key, '') != get(old, key, ''):
+                live.call(fn, appid, get(e, key, '') or '')
+    for name, options, art_maker in adds:
+        appid = live.call('AddShortcut', name, exe, start_q.strip('"'), options)
+        if not isinstance(appid, int) or appid <= 0:
+            raise steamlive.LiveError(f'Steam did not add {name} (it answered {appid!r})')
+        time.sleep(0.5)   # Decky plugins wait this long before the Set calls, which can be lost earlier
+        live.call('SetShortcutName', appid, name)
+        live.call('SetShortcutStartDir', appid, start_q)
+        live.call('SetShortcutLaunchOptions', appid, options)
+        art = (art_maker(appid) or {}) if art_maker else {}
+        if art.get('icon'):
+            live.call('SetShortcutIcon', appid, str(art['icon']))
+        for kind, asset in LIVE_ART.items():
+            if art.get(kind):
+                data = Path(art[kind]).read_bytes()
+                live.call('SetCustomArtworkForApp', appid, base64.b64encode(data).decode(), 'jpg' if data[:2] == b'\xff\xd8' else 'png', asset)
+    # Steam writes shortcuts.vdf about a second after a change: wait for it, so the next sync reads what Steam has
+    for _ in range(50):
+        if path.exists() and path.stat().st_mtime_ns != mtime:
+            break
+        time.sleep(0.1)
+
+
+def sync_steam(config, exe, wanted, log=print, **kw):
+    """sync(), through the running Steam when its debug port is open (the change shows at once), else into shortcuts.vdf.
+    Returns (changes, whether Steam needs a restart to show them)"""
+    live = None if kw.get('dry_run') else steamlive.Steam.connect()
+    if live:
+        try:
+            with live:
+                return sync(config, exe, wanted, live=live, **kw), False
+        except steamlive.LiveError as e:
+            log(f'Steam could not be updated while it runs ({e}); writing shortcuts.vdf instead')
+            time.sleep(1.5)   # let Steam write what it has done so far
+    changes = sync(config, exe, wanted, **kw)
+    return changes, bool(changes) and not kw.get('dry_run')
+
+
+def remove_all(config, dry_run=False, live=None):
     """Removes every Peanuts entry (each game's and the manager's) and the artwork the manager made for them (uninstall.sh); other shortcuts stay.
     Returns what changed"""
     config = Path(config)
     gone = [appid for appid, _, tid in entries(config) if tid]
-    changes = sync(config, '/nonexistent/peanuts', [], manager=False, dry_run=dry_run, remove=None)
+    changes = sync(config, '/nonexistent/peanuts', [], manager=False, dry_run=dry_run, remove=None, live=live)
     if not dry_run:
-        grid = config / 'grid'
         for appid in gone:
-            for f in grid.glob(f'{appid}*') if grid.is_dir() else []:
-                if f.name[len(str(appid)):].split('.')[0] in ('', 'p', '_hero', '_icon'):
-                    f.unlink()
+            drop_art(config / 'grid', appid)
     return changes
+
+
+def drop_art(grid, appid):
+    """Deletes the artwork files of a shortcut (Steam leaves them when it removes one)"""
+    for f in grid.glob(f'{appid}*') if grid.is_dir() else []:
+        if f.name[len(str(appid)):].split('.')[0] in ('', 'p', '_hero', '_icon', '_logo'):
+            f.unlink()
 
 
 def entries(config):

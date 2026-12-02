@@ -32,7 +32,8 @@ peanuts steam restart
 - The installer downloads the newest release (about 90 MB), checks it, and installs it into `~/.local/share/peanuts`. It adds the `peanuts` command
   (`~/.local/bin/peanuts`), a **Peanuts Native** desktop entry, and a **Peanuts Native** entry in Steam (the manager).
   If Steam has no signed-in user yet, it says so; sign in, then run `peanuts steam sync`.
-- Steam only reads new entries when it starts: `peanuts steam restart` restarts it (in Game Mode the session restarts, about 20 seconds).
+- While Steam runs, the entries show at once (through Steam's local debug port, which ArmadaOS opens). If `install.sh` says Steam needs a restart instead,
+  run `peanuts steam restart` (in Game Mode the session restarts, about 20 seconds).
 
 To install by hand instead: download `peanuts-linux-aarch64.tar.gz` from the [latest release](https://github.com/Sparus42/peanuts-native/releases/latest),
 then run `tar xzf peanuts-linux-aarch64.tar.gz && ./peanuts-linux/install.sh`. The unpacked folder can be deleted afterwards.

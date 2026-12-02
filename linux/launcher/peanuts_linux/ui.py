@@ -47,6 +47,7 @@ class Backend(QObject):
     hostChanged = Signal()
     setupChanged = Signal()
     versionChanged = Signal()
+    launchChanged = Signal()
     _line = Signal(str)
     _finished = Signal(str)
 
@@ -61,6 +62,10 @@ class Backend(QObject):
         self._busy = False
         self._message = ''
         self._log = []
+        self._launch = None   # the Prepare task's title ID while it offers "Launch when ready"
+        self._launch_on = False
+        self._launch_appid = None
+        self._restart = False   # the last Steam sync wrote shortcuts.vdf, which Steam shows after a restart
         self._line.connect(self._append)
         self._finished.connect(self._done)
         self._version, self._available = relmod.describe(self.dirs), ''
@@ -83,6 +88,17 @@ class Backend(QObject):
 
     @Property(str, notify=messageChanged)
     def message(self): return self._message
+
+    @Property(bool, notify=launchChanged)
+    def launchOffered(self): return self._launch is not None
+
+    def _get_launch_on(self): return self._launch_on
+
+    def _set_launch_on(self, on):
+        self._launch_on = bool(on)
+        self.launchChanged.emit()
+
+    launchWhenReady = Property(bool, _get_launch_on, _set_launch_on, notify=launchChanged)
 
     @Property('QVariantList', notify=logChanged)
     def log(self): return self._log
@@ -165,6 +181,11 @@ class Backend(QObject):
 
     @Slot(str)
     def _done(self, msg):
+        appid, self._launch, self._launch_appid = self._launch_appid, None, None
+        self.launchChanged.emit()
+        if appid is not None and self._launch_on and not msg.startswith('Failed'):
+            self._start_in_steam(appid)
+            return
         self._busy = False
         self._log = self._log + [msg]
         self.busyChanged.emit()
@@ -180,14 +201,15 @@ class Backend(QObject):
         games = library.scan(self.settings, self.dirs, self.lepton)
         want = [steam.Wanted(t, g.name, {'_icon': g.icon}) for t, g in sorted(games.items())
                 if g.state in (library.READY, library.NEEDS_SHADERS) and self.settings.game(t).get('steam', True)]
-        changes = steam.sync(cfg, str(exe_path()), want, art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
-                              manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
+        changes, self._restart = steam.sync_steam(cfg, str(exe_path()), want, log=log,
+                                                  art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
+                                                  manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
         for c in changes:
             log(f'Steam: {c}')
         return changes
 
     def _after_sync(self, changes):
-        return 'Steam entries changed: restart Steam to see them' if changes else 'Done; Steam is up to date'
+        return 'Steam entries changed: restart Steam to see them' if changes and self._restart else 'Done; Steam is up to date'
 
     @Slot(str)
     def prepare(self, tid):
@@ -205,8 +227,31 @@ class Backend(QObject):
         def fn(log):
             how = prepare.prepare(g, self.settings, self.dirs, self.lepton, log, try_updates=bool(try_updates))
             log(f'pack {how}')
-            return self._after_sync(self._sync(log))
+            msg = self._after_sync(self._sync(log))
+            if self._launch_on:
+                cfg = steam.user_config(self.settings.get('steam_user', ''))
+                ids = [a for a, _, t in steam.entries(cfg) if t == tid] if cfg and not self._restart else []
+                if ids:
+                    self._launch_appid = ids[0]
+                else:
+                    msg += ('. Not launched: Steam shows the game after it restarts' if self._restart else '. Not launched: the game is not in Steam')
+            return msg
+        if self._busy:
+            return
+        self._launch, self._launch_on, self._launch_appid = tid, False, None
+        self.launchChanged.emit()
         self._start(f'{g.name}: preparing', fn)
+
+    def _start_in_steam(self, appid):
+        """Quits the manager and has Steam start the game a few seconds later, so Steam counts it as played (its home screen shows it first).
+        systemd-run starts it outside Steam's process tree: Steam sees the manager end first, which it waits for before it starts another game"""
+        url = f'steam://rungameid/{steam.rungameid(appid)}'
+        cmd = ['systemd-run', '--user', '--quiet', '--collect', '--on-active=3', 'steam', url]
+        try:
+            subprocess.run(cmd, check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            subprocess.Popen(['sh', '-c', f'sleep 3; exec steam {url}'], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        QGuiApplication.quit()
 
     @Slot(str)
     def updateCompanion(self, tid):

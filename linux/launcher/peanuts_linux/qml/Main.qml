@@ -95,6 +95,8 @@ ApplicationWindow {
                     cellHeight: cellWidth * 1.35
                     highlightFollowsCurrentItem: false
                     keyNavigationWraps: false
+                    // there is no highlight item for the view to follow, so it keeps the chosen game in view itself
+                    onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, GridView.Contain)
                     Keys.onReturnPressed: if (currentIndex >= 0) stack.push(gamePage, { game: backend.games[currentIndex] })
                     Keys.onUpPressed: (event) => {
                         if (count === 0) { bSetup.forceActiveFocus(); return }
@@ -202,10 +204,10 @@ ApplicationWindow {
                   tone: st.lepton ? "good" : "dim",
                   help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." },
                 { id: "steam", title: "6. Steam entries",
-                  status: st.steam ? "Adds a Steam entry for each ready game and for this manager, then restart Steam to see them" : "No Steam user found",
+                  status: st.steam ? "Adds a Steam entry for each ready game and for this manager" : "No Steam user found",
                   tone: st.steam ? "dim" : "bad",
-                  help: "Play from Steam in Game Mode. Steam reads its entries when it starts." },
-                { id: "restart", title: "7. Restart Steam", status: "Steam shows new entries after it restarts (in Game Mode: about 20 seconds)", tone: "dim",
+                  help: "Play from Steam in Game Mode. On ArmadaOS the entries show at once while Steam runs; otherwise after Steam restarts." },
+                { id: "restart", title: "7. Restart Steam", status: "Only needed when Steam could not be updated while running (in Game Mode: about 20 seconds)", tone: "dim",
                   help: "" },
                 { id: "done", title: "Done", status: st.missing.length ? "Still needed: " + st.missing.join(", ") : "Ready: prepare your games in the library",
                   tone: st.missing.length ? "warn" : "good", help: "" }
@@ -439,6 +441,10 @@ ApplicationWindow {
                 spacing: theme.pad
                 Label { text: backend.log.length ? backend.log[0] : ""; color: theme.text; font.pixelSize: theme.font * 1.3; font.bold: true }
                 BusyIndicator { running: backend.busy; visible: backend.busy; Layout.preferredHeight: theme.font * 2; Layout.preferredWidth: theme.font * 2 }
+                // a Prepare: start the game from Steam when it is done (the manager quits; Steam then counts it as played)
+                PButton { visible: backend.busy && backend.launchOffered; focus: visible
+                          text: "Launch when ready: " + (backend.launchWhenReady ? "on" : "off")
+                          onActivated: backend.launchWhenReady = !backend.launchWhenReady }
                 Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     color: theme.card; radius: theme.pad / 2
