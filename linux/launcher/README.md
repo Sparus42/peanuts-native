@@ -62,7 +62,8 @@ Updating: **Update Peanuts** (or `peanuts update`) follows the channel in the se
   takes only its host. Nothing is built on the device. Releases are looked for in origin and in upstream Peanuts Native (`release_repos`;
   [linux/release](../release/README.md#upstream)); one without the Linux archive doesn't count. No release at all yet falls back to `main`.
 - `prerelease`: the same, with prereleases.
-- `main` (a git clone only, and its default): the checkout follows the main branch and the host is built here when the commit changed.
+- `main` (a git clone only, and its default): the checkout follows its own branch's upstream, whatever branch that is (after a release's tag, the
+  branch it was on before), and the host is built here when the commit changed.
 
 `peanuts update --channel main` (or `release`) switches and is kept in the settings. Going back to an earlier release: `peanuts update --to linux-v0.1.0` (or `--to igawa6/peanuts-native@v0.2.0`), which moves the checkout and
 the host together (they must match: shader chain and profiles); `peanuts update --list` lists the releases. The manager's top line shows the version
