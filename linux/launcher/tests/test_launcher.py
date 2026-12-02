@@ -419,6 +419,27 @@ class TestSteam(unittest.TestCase):
         (self.cfg / 'grid' / name).write_bytes(b'\x89PNG fake')
         return self.cfg / 'grid' / name
 
+    def test_players_art_stays(self):
+        """Artwork and an icon the player set in Steam (same file names, maybe .jpg) are never replaced"""
+        from peanuts_linux import art
+        grid = self.cfg / 'grid'
+        grid.mkdir()
+        mine = {'p.jpg': b'my portrait', '.png': b'my wide', '_hero.png': b'my hero', '_icon.jpg': b'my icon'}
+        for suffix, data in mine.items():
+            (grid / f'7{suffix}').write_bytes(data)
+        out = art.make(grid, 7, 'Mario', b'\x89PNG new icon')
+        self.assertEqual(out, {'icon': grid / '7_icon.jpg'})
+        self.assertEqual(sorted(p.name for p in grid.iterdir()), sorted(f'7{s}' for s in mine))
+        self.assertEqual([(grid / f'7{s}').read_bytes() for s in mine], list(mine.values()))
+        self.assertIsNone(art.existing(grid, 8, '.png'))
+        # the entry's icon field: a sync fills it only when empty
+        steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario', {'icon': '/a/icon.png'})], manager=False)
+        top = steam.load(self.cfg / 'shortcuts.vdf')
+        steam.put(top[0][2][0][2], 'icon', '/home/me/custom.png')
+        steam.write(self.cfg / 'shortcuts.vdf', top)
+        self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario', {'icon': '/a/icon.png'})], manager=False), [])
+        self.assertEqual(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'icon'), '/home/me/custom.png')
+
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
         self.assertEqual(ch, ['added Mario'])
