@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, setup as setupmod, steam
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, setup as setupmod, steam
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -48,8 +48,11 @@ class Backend(QObject):
     setupChanged = Signal()
     versionChanged = Signal()
     launchChanged = Signal()
+    taskChanged = Signal()
+    progressChanged = Signal()
     _line = Signal(str)
     _finished = Signal(str)
+    _iconsFound = Signal()
 
     def __init__(self, icons):
         super().__init__()
@@ -62,12 +65,16 @@ class Backend(QObject):
         self._busy = False
         self._message = ''
         self._log = []
+        self._task = ('', '', '')   # the task screen's title, the game it is for (or ''), and that game's icon
+        self._progress = None       # progress.Progress of a Prepare that builds its pack, else None (the bar then only shows that it is working)
+        self._icon_tried = set()    # games whose icon was looked for in their NSP files this run
         self._launch = None   # the Prepare task's title ID while it offers "Launch when ready"
         self._launch_on = False
         self._launch_appid = None
         self._restart = False   # the last Steam sync wrote shortcuts.vdf, which Steam shows after a restart
         self._line.connect(self._append)
         self._finished.connect(self._done)
+        self._iconsFound.connect(self.refresh)
         self._version, self._available = relmod.describe(self.dirs), ''
         self.refresh()
         self._check_release()
@@ -102,6 +109,28 @@ class Backend(QObject):
 
     @Property('QVariantList', notify=logChanged)
     def log(self): return self._log
+
+    @Property(str, notify=taskChanged)
+    def taskTitle(self): return self._task[0]
+
+    @Property(str, notify=taskChanged)
+    def taskGame(self): return self._task[1]
+
+    @Property(str, notify=taskChanged)
+    def taskIcon(self): return self._task[2]
+
+    @Property(float, notify=progressChanged)
+    def progress(self):
+        """0..1, or -1 when the task's progress is not known"""
+        if self._progress is None:
+            return 1.0 if not self._busy and self._log else -1.0
+        return 1.0 if not self._busy and not self._message.startswith('Failed') else self._progress.fraction
+
+    @Property(str, notify=progressChanged)
+    def progressStep(self): return self._progress.label if self._progress else ''
+
+    @Property(str, notify=progressChanged)
+    def progressDetail(self): return self._progress.detail if self._progress else ''
 
     @Property(str, notify=hostChanged)
     def hostName(self):
@@ -141,10 +170,23 @@ class Backend(QObject):
             d['icon'] = f'image://icon/{tid}?{int(time.time())}'
             out.append(d)
         self._games = out
+        self._find_icons(games)
         self._setup = setupmod.status(self.settings, self.dirs, self.lepton)
         self.gamesChanged.emit()
         self.hostChanged.emit()
         self.setupChanged.emit()
+
+    def _find_icons(self, games):
+        """Reads the icons of the games that have none (only NSP files so far) in the background, then shows them"""
+        todo = [g for t, g in games.items() if g.icon is None and g.files and t not in self._icon_tried]
+        if not todo:
+            return
+        self._icon_tried.update(g.title_id for g in todo)
+
+        def body():
+            if any([library.fetch_icon(g, self.dirs) for g in todo]):
+                self._iconsFound.emit()
+        threading.Thread(target=body, daemon=True).start()
 
     def _action(self, g):
         """The game page's main button label, or '' when it has none"""
@@ -157,13 +199,19 @@ class Backend(QObject):
         return ''
 
     # ---- tasks (one at a time, off the UI thread) ----
-    def _start(self, title, fn):
+    def _start(self, title, fn, game=None, progress=None):
+        """title: what the task does, as the task screen's heading; game: the library entry it is for"""
         if self._busy:
             return
         self._busy = True
-        self._log = [title]
+        self._log = []
+        self._message = ''
+        self._task = (title, game.name if game else '', f'image://icon/{game.title_id}?{int(time.time())}' if game and game.icon is not None else '')
+        self._progress = progress
         self.busyChanged.emit()
         self.logChanged.emit()
+        self.taskChanged.emit()
+        self.progressChanged.emit()
 
         def body():
             try:
@@ -178,6 +226,8 @@ class Backend(QObject):
     def _append(self, s):
         self._log = self._log[-400:] + [s]
         self.logChanged.emit()
+        if self._progress is not None and self._progress.line(s):
+            self.progressChanged.emit()
 
     @Slot(str)
     def _done(self, msg):
@@ -188,9 +238,10 @@ class Backend(QObject):
             return
         self._busy = False
         self._log = self._log + [msg]
+        self._set_message(msg)
         self.busyChanged.emit()
         self.logChanged.emit()
-        self._set_message(msg)
+        self.progressChanged.emit()
         self.refresh()
 
     def _sync(self, log):
@@ -240,7 +291,8 @@ class Backend(QObject):
             return
         self._launch, self._launch_on, self._launch_appid = tid, False, None
         self.launchChanged.emit()
-        self._start(f'{g.name}: preparing', fn)
+        builds = prepare.pc_buildable(tid)
+        self._start('Preparing', fn, g, progmod.Progress(bool(prepare.glslc_wanted(tid))) if builds else None)
 
     def _start_in_steam(self, appid):
         """Quits the manager and has Steam start the game a few seconds later, so Steam counts it as played (its home screen shows it first).
@@ -256,7 +308,8 @@ class Backend(QObject):
     @Slot(str)
     def updateCompanion(self, tid):
         from . import companion
-        self._start('Companion', lambda log: (companion.install(tid, self.dirs, log), 'Done')[1])
+        g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
+        self._start('Installing the companion', lambda log: (companion.install(tid, self.dirs, log), 'Done')[1], g)
 
     # ---- mods ----
     @Slot(str, result='QVariantList')
@@ -312,11 +365,11 @@ class Backend(QObject):
     def setSteam(self, tid, on):
         self.settings.game(tid)['steam'] = bool(on)
         self.settings.save()
-        self._start('Updating Steam entries', lambda log: self._after_sync(self._sync(log)))
+        self._start('Updating Steam', lambda log: self._after_sync(self._sync(log)))
 
     @Slot()
     def syncSteam(self):
-        self._start('Updating Steam entries', lambda log: self._after_sync(self._sync(log)))
+        self._start('Updating Steam', lambda log: self._after_sync(self._sync(log)))
 
     @Slot()
     def restartSteam(self):
@@ -334,7 +387,7 @@ class Backend(QObject):
 
     @Slot()
     def buildHost(self):
-        self._start('Getting the host', lambda log: (relmod.ensure_host(self.settings, self.dirs, log=log), 'Host ready')[1])
+        self._start('Getting the game host', lambda log: (relmod.ensure_host(self.settings, self.dirs, log=log), 'Host ready')[1])
 
     @Slot(str, result=str)
     def lastLog(self, tid):

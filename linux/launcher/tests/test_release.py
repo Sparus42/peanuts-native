@@ -88,7 +88,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.find(rels, 'igawa6/peanuts-native@v0.2.0')['repo'], 'igawa6/peanuts-native')
         self.assertEqual(release.find(rels, 'linux-v0.1.0')['repo'], 'Sparus42/peanuts-native')
         self.assertIsNone(release.find(rels, 'v9'))
-        self.assertEqual(release.channel({'channel': 'nonsense'}), 'release')
+        self.assertEqual(release.channel({'channel': 'nonsense'}), 'main')   # a git clone
+        release.packaged.return_value = True
+        self.assertEqual(release.channel({}), 'release')
+        release.packaged.return_value = False
         # one repository unreachable: the other's releases still count
         with mock.patch.object(release, '_get', self.api({'igawa6/peanuts-native': api['igawa6/peanuts-native']})):
             rels = release.releases({})
@@ -106,11 +109,11 @@ class ReleaseTest(unittest.TestCase):
         api = {'Sparus42/peanuts-native': [self.gh('linux-v0.1.0', '2026-12-01T00:00:00Z')],
                'igawa6/peanuts-native': [self.gh('v0.2.0', '2026-12-03T00:00:00Z')]}
         with mock.patch.object(release, '_get', self.api(api)):
-            self.assertEqual(release.available({}, self.dirs), 'igawa6/peanuts-native@v0.2.0')
+            self.assertEqual(release.available({'channel': 'release'}, self.dirs), 'igawa6/peanuts-native@v0.2.0')
             self.assertEqual(release.available({'channel': 'main'}, self.dirs), '')
         api['igawa6/peanuts-native'] = []
         with mock.patch.object(release, '_get', self.api(api)):
-            self.assertEqual(release.available({}, self.dirs), '')
+            self.assertEqual(release.available({'channel': 'release'}, self.dirs), '')
 
     def test_install(self):
         r, get = rel(archive())

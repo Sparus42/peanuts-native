@@ -566,29 +566,95 @@ ApplicationWindow {
     Component {
         id: taskPage
         FocusScope {
+            id: task
             focus: true
+            readonly property bool failed: !backend.busy && backend.message.indexOf("Failed") === 0
             Keys.onEscapePressed: if (!backend.busy) stack.pop()
             Keys.onReturnPressed: if (!backend.busy) stack.pop()
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: theme.pad * 1.5
                 spacing: theme.pad
-                Label { text: backend.log.length ? backend.log[0] : ""; color: theme.text; font.pixelSize: theme.font * 1.3; font.bold: true }
-                BusyIndicator { running: backend.busy; visible: backend.busy; Layout.preferredHeight: theme.font * 2; Layout.preferredWidth: theme.font * 2 }
+                // what is running, and the game it is for
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.pad
+                    Image { visible: backend.taskIcon !== ""; source: backend.taskIcon; fillMode: Image.PreserveAspectFit
+                            Layout.preferredWidth: theme.font * 3.4; Layout.preferredHeight: theme.font * 3.4 }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Label { visible: backend.taskGame !== ""; text: backend.taskTitle; color: theme.accent; font.pixelSize: theme.font * 0.85; font.bold: true }
+                        Label { text: backend.taskGame !== "" ? backend.taskGame : backend.taskTitle; color: theme.text; font.pixelSize: theme.font * 1.5; font.bold: true
+                                Layout.fillWidth: true; elide: Text.ElideRight }
+                    }
+                }
+                // the bar: the Prepare's steps when it builds, else a sweep while it works
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.pad / 3
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: theme.font * 0.9
+                                text: backend.busy ? (backend.progressStep || "Working…") : backend.message
+                                color: task.failed ? theme.bad : backend.busy ? theme.text : theme.good }
+                        Label { visible: backend.progress >= 0 && backend.busy; text: Math.floor(backend.progress * 100) + " %"
+                                color: theme.dim; font.pixelSize: theme.font * 0.9 }
+                    }
+                    Rectangle {
+                        id: track
+                        Layout.fillWidth: true; Layout.preferredHeight: Math.round(theme.font * 0.45)
+                        radius: height / 2; color: theme.card; clip: true
+                        Rectangle {
+                            visible: backend.progress >= 0
+                            height: parent.height; radius: parent.radius
+                            width: parent.width * Math.max(0, backend.progress)
+                            color: task.failed ? theme.bad : backend.busy ? theme.accent : theme.good
+                            Behavior on width { NumberAnimation { duration: 300 } }
+                        }
+                        Rectangle {
+                            visible: backend.progress < 0
+                            height: parent.height; radius: parent.radius; width: parent.width * 0.2; color: theme.accent
+                            NumberAnimation on x { from: -track.width * 0.2; to: track.width; duration: 1500; loops: Animation.Infinite; running: backend.progress < 0 }
+                        }
+                    }
+                    Label { Layout.fillWidth: true; visible: text !== "" && backend.busy; text: backend.progressDetail; elide: Text.ElideRight
+                            color: theme.dim; font.pixelSize: theme.font * 0.75 }
+                }
                 // a Prepare: start the game from Steam when it is done (the manager quits; Steam then counts it as played)
-                PButton { visible: backend.busy && backend.launchOffered; focus: visible
+                PButton { id: bLaunch; visible: backend.busy && backend.launchOffered; focus: visible
                           text: "Launch when ready: " + (backend.launchWhenReady ? "on" : "off")
-                          onActivated: backend.launchWhenReady = !backend.launchWhenReady }
+                          onActivated: backend.launchWhenReady = !backend.launchWhenReady
+                          onVisibleChanged: if (!visible) lines.forceActiveFocus()
+                          KeyNavigation.down: lines }
+                // the log: selected, the arrows (D-pad, left stick) scroll it and the shoulder buttons page it; it follows new lines while it is at the end
                 Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     color: theme.card; radius: theme.pad / 2
+                    border.width: 2; border.color: lines.activeFocus ? theme.accent : "transparent"
                     ListView {
                         id: lines
                         anchors.fill: parent; anchors.margins: theme.pad / 2
                         clip: true
-                        model: backend.log.slice(1)
-                        onCountChanged: positionViewAtEnd()
+                        focus: !bLaunch.visible
+                        keyNavigationEnabled: false
+                        boundsBehavior: Flickable.StopAtBounds
+                        property bool follow: true
+                        model: backend.log
+                        onCountChanged: if (follow) positionViewAtEnd()
+                        onMovementEnded: follow = atYEnd
+                        function scroll(d) {
+                            contentY = Math.max(originY, Math.min(originY + contentHeight - height, contentY + d))
+                            follow = atYEnd
+                        }
+                        Keys.onUpPressed: (event) => { if (atYBeginning && bLaunch.visible) bLaunch.forceActiveFocus(); else scroll(-theme.font * 2) }
+                        Keys.onDownPressed: scroll(theme.font * 2)
+                        Keys.onPressed: (event) => {
+                            if (event.key === Qt.Key_PageUp) { scroll(-height * 0.9); event.accepted = true }
+                            else if (event.key === Qt.Key_PageDown) { scroll(height * 0.9); event.accepted = true }
+                        }
+                        ScrollBar.vertical: ScrollBar { policy: lines.contentHeight > lines.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
                         delegate: Text {
-                            width: lines.width
+                            width: lines.width - theme.pad / 2
                             text: modelData
                             wrapMode: Text.WrapAnywhere
                             color: modelData.indexOf("[RED]") >= 0 ? theme.bad : theme.dim
@@ -596,8 +662,9 @@ ApplicationWindow {
                         }
                     }
                 }
-                Label { text: backend.busy ? "Working…" : (backend.message + "   ·   A or B: back"); color: theme.accent; font.pixelSize: theme.font * 0.85
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                Label { color: theme.dim; font.pixelSize: theme.font * 0.75
+                        text: (lines.activeFocus ? "↑ ↓: scroll the log   LB RB: a page" : "↓: the log")
+                              + (backend.busy ? "" : "   A or B: back") }
             }
         }
     }
@@ -613,6 +680,10 @@ ApplicationWindow {
             Keys.onReturnPressed: stack.pop()
             Keys.onUpPressed: flick.contentY = Math.max(0, flick.contentY - theme.font * 3)
             Keys.onDownPressed: flick.contentY = Math.min(flick.contentHeight - flick.height, flick.contentY + theme.font * 3)
+            Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_PageUp) { flick.contentY = Math.max(0, flick.contentY - flick.height * 0.9); event.accepted = true }
+                else if (event.key === Qt.Key_PageDown) { flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + flick.height * 0.9)); event.accepted = true }
+            }
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: theme.pad * 1.5
                 Label { text: title + ": last log"; color: theme.text; font.pixelSize: theme.font * 1.2; font.bold: true }
@@ -625,7 +696,7 @@ ApplicationWindow {
                     Text { id: logText; width: flick.width; text: body; color: theme.dim; wrapMode: Text.WrapAnywhere
                            font.family: "monospace"; font.pixelSize: theme.font * 0.6 }
                 }
-                Label { text: "↑ ↓: scroll   A or B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+                Label { text: "↑ ↓: scroll   LB RB: a page   A or B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
             }
         }
     }

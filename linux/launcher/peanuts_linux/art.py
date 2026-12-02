@@ -1,10 +1,20 @@
 """Steam library artwork for a game, made from its icon (the 256x256 image in its .nup, or the one the Android app kept): the capsule (portrait), the
 wide capsule, the hero and the icon, in config/grid named after the shortcut's app id. Drawn with Qt (PySide6, which ArmadaOS ships) when it is there;
-without it only the icon is written, and Steam shows its own placeholder capsules."""
+without it only the icon is written, and Steam shows its own placeholder capsules. A file already there (artwork the player chose in Steam, which Steam
+keeps under the same names, or one made before) is never replaced."""
 import os
 from pathlib import Path
 
 SIZES = {'portrait': ('p.png', 600, 900), 'grid': ('.png', 920, 430), 'hero': ('_hero.png', 1920, 620)}
+
+
+def existing(grid, appid, suffix):
+    """The artwork file for <appid><suffix> already in grid, whatever its type (Steam keeps the player's own as .png or .jpg), else None"""
+    base = f'{appid}{suffix.removesuffix(".png")}'
+    for p in sorted(Path(grid).glob(base + '.*')) if Path(grid).is_dir() else []:
+        if p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'):
+            return p
+    return None
 
 
 def _icon_bytes(icon):
@@ -39,9 +49,14 @@ def make(grid, appid, name, icon):
     grid.mkdir(parents=True, exist_ok=True)
     ext = '.jpg' if data[:2] == b'\xff\xd8' else '.png'
     out = {}
-    icon_path = grid / f'{appid}_icon{ext}'
-    icon_path.write_bytes(data)
+    icon_path = existing(grid, appid, '_icon')
+    if icon_path is None:
+        icon_path = grid / f'{appid}_icon{ext}'
+        icon_path.write_bytes(data)
     out['icon'] = icon_path
+    todo = {k: v for k, v in SIZES.items() if existing(grid, appid, v[0]) is None}
+    if not todo:
+        return out
     qt = _qt()
     if qt is None:
         return out
@@ -49,7 +64,7 @@ def make(grid, appid, name, icon):
     img = QtGui.QImage.fromData(data)
     if img.isNull():
         return out
-    for kind, (suffix, w, h) in SIZES.items():
+    for kind, (suffix, w, h) in todo.items():
         canvas = QtGui.QImage(w, h, QtGui.QImage.Format_RGB32)
         p = QtGui.QPainter(canvas)
         p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
@@ -86,6 +101,10 @@ def make_manager(grid, appid):
     grid.mkdir(parents=True, exist_ok=True)
     out = {}
     for kind, (suffix, w, h) in list(SIZES.items()) + [('icon', ('_icon.png', 256, 256))]:
+        if (have := existing(grid, appid, suffix)) is not None:
+            if kind == 'icon':
+                out['icon'] = have
+            continue
         canvas = QtGui.QImage(w, h, QtGui.QImage.Format_RGB32)
         canvas.fill(QtGui.QColor('#f2b134'))
         p = QtGui.QPainter(canvas)
