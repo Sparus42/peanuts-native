@@ -18,7 +18,7 @@ folder of `.nca` files or a `.zip`. ArmadaOS has Python, PySide6, SDL3 and podma
 ```
 git clone https://github.com/Sparus42/peanuts-native ~/.local/share/peanuts/src
 ~/.local/share/peanuts/src/linux/launcher/install.sh     # ~/.local/bin/peanuts, a desktop entry, and the "Peanuts Native" Steam entry
-peanuts steam restart                                    # only if install.sh says so (Steam not running, or without Decky); then open Peanuts Native (or run peanuts ui)
+peanuts steam restart                                    # only if install.sh says so (Steam not running, or its debug port closed); then open Peanuts Native (or run peanuts ui)
 ```
 
 The manager opens **Setup** on its first start (and whenever a step a game needs is missing; it is also the first button of the library). Each row is a
@@ -151,7 +151,7 @@ package with a native module gets that module built for linux-aarch64 from a che
 field it does not set and every other shortcut as it was, removes only the entries of games turned off in Steam on their page (a game the library does not
 have ready, say on a memory card that is out, keeps its entry), and copies the file to `shortcuts.vdf.peanuts-<time>` first (the last 5 are kept). A renamed game keeps
 its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. 
-While Steam runs with its local debug port open (127.0.0.1:8080, which Decky Loader turns on; ArmadaOS ships Decky), a sync makes the same changes through
+While Steam runs with its local debug port open (127.0.0.1:8080; ArmadaOS's Steam launcher and Decky Loader both turn it on), a sync makes the same changes through
 Steam's own shortcut calls (`SteamClient.Apps`, as Decky plugins such as SteamGridDB do; [steamlive.py](peanuts_linux/steamlive.py)): they show at once, Steam
 writes `shortcuts.vdf` itself, and a new entry gets the app id Steam picks. Otherwise, or when a call fails (the calls are not documented and can change with a
 Steam update), the sync writes the file, which Steam reads only when it starts: then **Restart Steam** (in Game Mode that restarts the session, about 20 s).

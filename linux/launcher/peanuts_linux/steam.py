@@ -2,7 +2,7 @@
 
 A Peanuts entry is one whose LaunchOptions are `run <title ID>` and whose Exe is a `peanuts` launcher; sync() adds, updates and removes only those, and keeps
 every other entry and every field it does not set (play time, tags, Steam's own fields) as it was. Each write keeps a backup of the file beside it first.
-Steam reads shortcuts.vdf when it starts, so a change written there shows after Steam restarts. While Steam runs with its debug port open (Decky's), sync goes
+Steam reads shortcuts.vdf when it starts, so a change written there shows after Steam restarts. While Steam runs with its debug port open (ArmadaOS opens it), sync goes
 through Steam's own shortcut calls instead (steamlive), Steam writes the file itself, and the change shows at once (sync_steam)."""
 import base64
 import os

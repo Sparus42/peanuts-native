@@ -1,7 +1,7 @@
 """Steam's live shortcut calls (SteamClient.Apps in Steam's UI, the ones Decky plugins such as SteamGridDB use), so a new entry shows without restarting Steam.
 
-They are reached through Steam's local debug port (127.0.0.1:8080), which is open when ~/.steam/steam/.cef-enable-remote-debugging exists; Decky Loader,
-which ArmadaOS ships, makes that file. The calls are not documented: when the port is closed or a call fails, Steam.connect() returns None or raises
+They are reached through Steam's local debug port (127.0.0.1:8080), which is open when ~/.steam/steam/.cef-enable-remote-debugging exists; ArmadaOS's Steam
+launcher (and Decky Loader) makes that file. The calls are not documented: when the port is closed or a call fails, Steam.connect() returns None or raises
 LiveError, and the caller falls back to writing shortcuts.vdf (seen after a restart). Standard library only: a minimal WebSocket client for the one page."""
 import base64
 import json
