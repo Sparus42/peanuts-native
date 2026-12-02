@@ -305,6 +305,8 @@ class TestSteam(unittest.TestCase):
         ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')])
         self.assertEqual(ch, ['added Mario', 'added FE', 'added Peanuts Native'])
         self.assertEqual(len(list(self.cfg.glob('shortcuts.vdf.peanuts-*'))), 1)
+        # a new game counts as just played, so Steam's home screen shows it first
+        self.assertGreater(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][1][2], 'LastPlayTime'), 1700000000)
         ents = steam.entries(self.cfg)
         self.assertEqual([(n, t) for _, n, t in ents], [('Foo', None), ('Mario', TID), ('FE', '010055D009F78000'), ('Peanuts Native', 'ui')])
         # again: nothing to do

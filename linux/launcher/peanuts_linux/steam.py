@@ -303,7 +303,9 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         appid = appid_for(exe_q, w.name)
         if art_maker:
             w.art = art_maker(appid, w) or w.art
-        keep.append((T_MAP, b'', new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')))
+        e = new_entry(appid, w.name, exe_q, start, str(w.art.get('icon', '')), f'run {tid}')
+        put(e, 'LastPlayTime', int(time.time()))   # as if just played: Steam's home screen shows it first, like a game just bought
+        keep.append((T_MAP, b'', e))
     if manager and not have_manager and live:
         adds.append((MANAGER, 'ui', manager_art if not dry_run else None))
         changes.append(f'added {MANAGER}')
