@@ -7,7 +7,7 @@
 #   host/                       what the manager would otherwise build on the device: the generic nxhost, every game's runtime profile (made from the
 #                               same commit, as `peanuts host build` makes them), nximport_cli (Setup's firmware fonts), and the licences of what is
 #                               compiled into them
-#   src/                        the source tree without what Linux never uses (the Android app, docs, wiki, the Mac and iOS hosts, CI): the manager, the
+#   src/                        the source tree without what Linux never uses (the Android app, docs, wiki, CI): the manager, the
 #                               pack builder Prepare runs in its container, and the game profiles
 # unoodle (dm/third_party/ooz, GPL-3.0) is not in it: it stays built from source on the device when a game needs it (dm/third_party/ooz/README.md).
 set -euo pipefail
@@ -40,7 +40,14 @@ cp "$tp/README.md" "$dest/licenses/third_party.md"
 
 # the source tree, as git has it at this commit, without what Linux never uses
 mkdir "$top/src"
-git -C "$src" archive --format=tar HEAD -- . ':!android' ':!docs' ':!wiki' ':!dm/ios' ':!dm/mac' ':!.github' | tar -C "$top/src" -x
+# (dm/ios and dm/mac stay: the shader chain's version covers dm/ios/tools/ios_metal.py, and the builder imports it)
+git -C "$src" archive --format=tar HEAD -- . ':!android' ':!docs' ':!wiki' ':!.github' | tar -C "$top/src" -x
+# the package's pack builder must see the same shader chain versions as the checkout (a file of the chain left out stops every Prepare)
+for v in "dm/gfx/tools/dmsh_chain.py" "dm/gfx/tools/vk_android_build.py --version"; do
+    a=$(cd "$src" && python3 $v) b=$(cd "$top/src" && python3 $v) || { echo "build.sh: the package's $v fails" >&2; exit 1; }
+    [ "$a" = "$b" ] || { echo "build.sh: $v is $b in the package, $a in the checkout" >&2; exit 1; }
+    echo "package: $v = $b"
+done
 echo "$commit" > "$top/src/commit"
 echo "$commit" > "$top/commit"
 echo "$ver" > "$top/version"

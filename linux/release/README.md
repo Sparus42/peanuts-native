@@ -15,7 +15,7 @@ whole install, one folder `peanuts-linux/` (about 90 MB packed):
 | `host/profiles/` | every game's runtime profile, made from the same commit (a host and profiles of different schemas are a hard stop) |
 | `host/nximport_cli` | the importer's command, for Setup's firmware fonts |
 | `host/licenses/` | the repository's licence and those of the third-party code compiled into `nxhost` |
-| `src/` | the source tree at that commit without `android/`, `docs/`, `wiki/`, `dm/ios/`, `dm/mac/` and `.github/`: the manager, and the pack builder and game profiles Prepare uses |
+| `src/` | the source tree at that commit without `android/`, `docs/`, `wiki/` and `.github/`: the manager, and the pack builder and game profiles Prepare uses (`dm/ios` stays: the shader chain's version covers a file of it; build.sh checks the package's chain versions are the checkout's) |
 | `commit`, `version`, `release` | the commit it was built from, the version, and `<owner/repo> <tag>` |
 
 `install-peanuts.sh` ([source](install-peanuts.sh)) is the one-line install: it downloads the archive and `SHA256SUMS` of the release it came from
