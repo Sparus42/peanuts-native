@@ -68,6 +68,29 @@ int main(void) {
     run(&c, &t, flat, (float[3]){0.03f, 0, 0}, 0.6f, a, w);
     CHECK(c.bias[0] > 0.01f && c.bias[0] < 0.03f, "a later offset blends in");
 
+    // an accelerometer that reads 1.14 G at rest (the AYN Thor's): its own 1 G is learned, then the output reads 1 G and the gyro's offset is found as on any other
+    pad_motion_cal_reset(&c); t = 1000000000ull;
+    const float hi[3] = {0, 0.99f * 9.80665f, 0.55f * 9.80665f};   // upright, tilted back: |acc| = 1.133 G
+    run(&c, &t, hi, off, 0.2f, a, w);
+    CHECK(c.scale == 0, "no 1 G before the wait");
+    run(&c, &t, hi, off, 0.3f, a, w);
+    CHECK(near(c.scale, 1.1325f, 2e-3f), "the sensor's 1 G is its steady |acc|");
+    CHECK(near(sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), 1, 1e-4f) && a[1] < -0.8f, "the output then reads 1 G, gravity's direction kept");
+    run(&c, &t, hi, off, 0.6f, a, w);
+    CHECK(c.have_bias && near(w[1], 0, 1e-4f), "with its 1 G known, the gyro's offset is found at rest");
+
+    // a hand that holds it steady but not still enough for the offset (a slow turn) still sets the 1 G
+    pad_motion_cal_reset(&c); t = 1000000000ull;
+    run(&c, &t, hi, (float[3]){0, 0.15f, 0}, 0.6f, a, w);
+    CHECK(c.scale > 1.1f && !c.have_bias, "a slow turn: 1 G found, no offset");
+
+    // acceleration that changes (a shake) or is far off sets nothing
+    pad_motion_cal_reset(&c); t = 1000000000ull;
+    for (int i = 0; i < 400; i++) { t += DT; float g[3] = {0, 0, (i & 1) ? 11.f : 8.5f}; pad_motion_feed(&c, g, off, t, a, w); }
+    CHECK(c.scale == 0, "a changing |acc| is not a 1 G");
+    run(&c, &t, (float[3]){0, 0, 20}, off, 1.0f, a, w);
+    CHECK(c.scale == 0, "2 G is not a sensor's 1 G");
+
     printf("t_pad_motion: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
