@@ -3,9 +3,10 @@ game's profile and nximport_cli, built in CI from the release's tag). Releases a
 this checkout's origin and the upstream Peanuts Native repository, which this port may be merged into); a release counts when it has that archive,
 whatever its tag is called, and the newest published one wins. The manager follows a channel (settings 'channel'):
 
-  release      the newest release (the default): the checkout is moved to its tag and its host downloaded, so nothing is built here
+  release      the newest release (the default of a release package): it is installed, or a git clone moved to its tag and its host downloaded
   prerelease   the same, releases GitHub marks as prereleases included
-  main         origin's main branch, its host built here in the build container (as before releases)
+  main         a git clone's own branch (pulled from its upstream; main after a release's tag when there was none), its host built here in
+               the build container (a git clone only, and its default)
 
 Two kinds of install:
 - a release package (what testers get; no git): the archive holds the host and the Linux part of the source tree (src/), unpacked into
@@ -37,8 +38,11 @@ class ReleaseError(Exception):
 
 
 def channel(settings):
-    c = settings.get('channel', 'release')
-    return c if c in CHANNELS else 'release'
+    """The settings' channel; without one, release for a release package and main for a git clone (running from the repository follows main)"""
+    c = settings.get('channel')
+    if c in CHANNELS:
+        return c
+    return 'release' if packaged() else 'main'
 
 
 def repo_slug():
@@ -151,15 +155,22 @@ def checkout(rel, log=print):
 
 
 def to_main(log=print):
-    """Back on the main branch (after releases), then to its upstream"""
+    """The `main` channel: the checkout follows its own branch's upstream (`git pull`, as before releases). A checkout left at a release's tag
+    (detached) goes back to the branch it was on before (git's @{-1}), else to main"""
     if hostmod._git('symbolic-ref', '-q', 'HEAD').returncode:
         if _tracked_changes():
             raise ReleaseError('this checkout has local changes; not moving it (see git status)')
         old = hostmod.commit()
-        hostmod._git('fetch', '--quiet', 'origin', 'main', log=log)
-        if hostmod._git('checkout', '--quiet', '-B', 'main', '--track', 'origin/main', log=log).returncode:
-            raise ReleaseError('git checkout main failed')
-        log(f'checkout: {old} (a release) -> main {hostmod.commit()}')
+        prev = hostmod._git('rev-parse', '--abbrev-ref', '@{-1}').stdout.strip()
+        if prev and prev != 'HEAD' and hostmod._git('show-ref', '--verify', '-q', f'refs/heads/{prev}').returncode == 0:
+            if hostmod._git('checkout', '--quiet', prev, log=log).returncode:
+                raise ReleaseError(f'git checkout {prev} failed')
+        else:
+            prev = 'main'
+            hostmod._git('fetch', '--quiet', 'origin', 'main', log=log)
+            if hostmod._git('checkout', '--quiet', '-B', 'main', '--track', 'origin/main', log=log).returncode:
+                raise ReleaseError('git checkout main failed')
+        log(f'checkout: {old} (a release) -> {prev} {hostmod.commit()}')
     hostmod.update_checkout(log)
 
 
