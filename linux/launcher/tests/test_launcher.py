@@ -235,6 +235,72 @@ class TestRun(Fixture):
         self.assertEqual((Path(env['DM_SAVE']) / 'GameData.bin').read_bytes(), b'newer')
 
 
+class TestDirect(Fixture):
+    """A game played from its NSP files where they are: Prepare's games/<name>/direct [<title ID>] folder (nsp-direct.tsv) and a pack that names it"""
+
+    def make_direct(self, aoc=(1, 2)):
+        t = int(TID, 16)
+        nsps = self.root / 'nsps'
+        nsps.mkdir()
+        files = {'base': nsps / f'SM3DW [{TID}][v0].nsp', 'update': nsps / f'SM3DW [{t + 0x800:016X}][v262144].nsp'}
+        for f in files.values():
+            f.write_bytes(b'')
+        d = self.dirs.games / 'SM3DW' / prepare.DIRECT_DIR.format(tid=TID)
+        d.mkdir(parents=True)
+        rows = ['format\t1', f'title_id\t{TID}', 'version\t262144', f'base\t{files["base"]}', f'update\t{files["update"]}']
+        for n in aoc:
+            f = nsps / f'DLC{n} [{t + 0x1000 + n:016X}][v0].nsp'
+            f.write_bytes(b'')
+            files[n] = f
+            rows.append(f'aoc\t{n}\t{t + 0x1000 + n:016X}\t{f}')
+        (d / pack.DIRECT).write_text('\n'.join(rows) + '\n')
+        p = make_pack(self.dirs.pack(TID), 'x.nup')
+        tsv = (p / 'pack.tsv').read_text().replace('x.nup:update/262144/romfs', 'nsp-direct.tsv:romfs')
+        tsv = tsv.replace('x.nup:addon/', 'nsp-direct.tsv:aoc/').replace(f'{t + 0x1001:016x}/romfs', '1').replace(f'{t + 0x1002:016x}/romfs', '2')
+        (p / 'pack.tsv').write_text(tsv)
+        self.nup.unlink()
+        return d, files
+
+    def test_environment(self):
+        d, files = self.make_direct()
+        run.setup_files(self.dirs, self.lepton, log=lambda m: None)
+        hd = self.dirs.host / 'abc'
+        (hd / 'profiles').mkdir(parents=True)
+        (hd / 'nxhost').write_bytes(b'')
+        (hd / 'profiles' / f'{TID}.profile.bin').write_bytes(b'p')
+        (hd / 'profiles' / f'{TID}.seed').write_bytes(b'')
+        g = library.scan(self.settings, self.dirs, self.lepton)[TID]
+        self.assertEqual(g.game_file(), d)
+        argv, env, problems = run.environment(g, self.settings, self.dirs, self.lepton, hd, log=lambda m: None)
+        self.assertEqual(env['DM_ROMFS'], f'nsp:{files["base"]}|{files["update"]}')
+        self.assertEqual(env['DM_NX_KEYS'], str(self.dirs.prod_keys))
+        self.assertEqual({n: os.readlink(Path(env['DM_AOC_DIR']) / n) for n in os.listdir(env['DM_AOC_DIR'])}, {'1.nsp': str(files[1]), '2.nsp': str(files[2])})
+        self.assertEqual(problems, [])
+
+    def test_file_gone(self):
+        d, files = self.make_direct()
+        files['update'].unlink()
+        g = library.scan(self.settings, self.dirs, self.lepton)[TID]
+        self.assertEqual(g.state, library.NO_FILE)
+        self.assertIn(files['update'].name, g.note)
+        with self.assertRaises(pack.PackError):
+            pack.Pack(self.dirs.pack(TID)).romfs_spec(d)
+
+    def test_wanted(self):
+        g = library.Game(TID)
+        nsp = self.root / f'SM3DW [{TID}][v0].nsp'
+        nsp.write_bytes(b'')
+        g.files = [nupinfo.from_name(nsp)]
+        self.assertTrue(prepare.direct_wanted(g, self.settings))
+        self.settings['nsp_direct'] = False
+        self.assertFalse(prepare.direct_wanted(g, self.settings))
+        self.settings['nsp_direct'] = True
+        nsz = self.root / f'SM3DW [{TID}][v0].nsz'
+        nsz.write_bytes(b'')
+        g.files = [nupinfo.from_name(nsz)]
+        self.assertFalse(prepare.direct_wanted(g, self.settings))   # compressed: the .nup import
+
+
 class TestSetup(Fixture):
     """What a player without Lepton chooses, and Lepton as an optional source"""
 

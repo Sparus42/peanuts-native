@@ -73,6 +73,8 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
         'DM_ROOT': str(_mk(dirs.sysroot) if prepare else dirs.sysroot),
         'DM_CTL': str(dirs.root / 'ctl' / f'{game.title_id}.txt'),
     }
+    if packmod.is_direct(gf):
+        env['DM_NX_KEYS'] = str(dirs.prod_keys)   # the host decrypts the game's files as it reads them (peanuts/docs/NSP-DIRECT.md)
     links = p.aoc_links(gf, problems)
     if prepare:
         problems += packmod.make_links(dirs.aoc / game.title_id, links)
