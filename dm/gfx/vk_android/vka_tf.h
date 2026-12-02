@@ -16,7 +16,7 @@ int vka_tf_layout_read(const uint8_t *ctl, size_t n, vka_tf_layout *out);
 // or NULL with the reason in err
 uint32_t *vka_spv_xfb(const uint32_t *w, size_t nw, const vka_tf_layout *L, uint32_t max_loc, size_t *out_nw, char *err, size_t errn);
 
-#if defined(__linux__)   // Android and glibc Linux (linux/host)
+#if defined(__ANDROID__) || (defined(NX_VULKAN) && NX_VULKAN)   // Android, and glibc Linux with the replay (linux/host: NX_VULKAN)
 #include "vka.h"
 // The capture variant of the draw's vertex shader when this draw can be captured (feedback is on in d): a shader of its own key whose modules carry the capture, to draw
 // with in place of sh[0], followed by vka_tf_begin / vka_tf_end around the draw call. NULL = not captured, the reason logged once (the caller draws as it did before)
@@ -26,4 +26,9 @@ void vka_tf_end(VkCommandBuffer cb);     // after the draw call
 void vka_tf_flush(VkCommandBuffer cb);   // vka_rp_end, outside the pass: what the pass's draws captured is copied into the game's buffers
 void vka_tf_state(const p_tf_state *s, VkCommandBuffer cb);   // vka_exec.c at OP_TF_STATE (the replayed one, not a look-ahead)
 void vka_tf_prep(uint64_t key, uint32_t **w, size_t *nb);     // vka_shader.c prep_words: a capture variant's words made to capture
+// Smoother next start (vka_pso.c sw_tf_*, learning on): whether v is a capture variant; the layout capture variant v was made with (0: none); the capture variant of
+// library vertex shader s made ahead on a prewarm thread with layout L an earlier run noted (NULL: refused; a draw's first use of it checks this run's layout)
+int vka_tf_is_variant(const vka_shader *v);
+int vka_tf_layout_of(const vka_shader *v, vka_tf_layout *L);
+vka_shader *vka_tf_learned(vka_shader *s, const vka_tf_layout *L);
 #endif

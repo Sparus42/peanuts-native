@@ -12,6 +12,7 @@
 #include "../hle_movie_avc.h"
 #include "../android/aac_android.h"
 #include "../android/av_android.h"
+#include "../movie_vui.h"   // mavc_colour
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
 #include <libavutil/frame.h>
@@ -165,6 +166,7 @@ void mavc_drop(mavc *a) {
 void mavc_free(mavc *a) { if (!a) return; mavc_drop(a); close_codec(a); free(a->au); free(a); }
 int mavc_queued(const mavc *a) { return a->nq; }
 void mavc_set_rgba(mavc *a) { if (a) a->rgba = 1; }
+int mavc_colour(const mavc *a, int *bt709, int *full) { return a && a->nsps && h264_sps_colour(a->sps, (size_t)a->nsps, bt709, full); }   // hle_movie.c's nv12-colorspace, from the SPS (movie_vui.h), as on Android
 
 static void keep_ps(mavc *a, const uint8_t *nal, size_t n) {
     int t = nal[0] & 31; uint8_t *dst = t == 7 ? a->sps : a->pps; int *dn = t == 7 ? &a->nsps : &a->npps;

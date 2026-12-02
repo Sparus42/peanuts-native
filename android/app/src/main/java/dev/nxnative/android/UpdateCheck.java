@@ -134,6 +134,17 @@ final class UpdateCheck {
         return h != null && GITHUB_IMAGE_HOSTS.contains(h.toLowerCase(Locale.ROOT));
     }
 
+    // PEANUTS begin: github.com sends a release body's attached picture (github.com/user-attachments/assets/<id>) to this storage of its own; without it no attached picture shows
+    static final String GITHUB_ATTACHMENTS = "github-production-user-asset-6210df.s3.amazonaws.com";
+
+    /** Whether a picture's redirect from one address to the next may be followed: to an allowed host, or from a GitHub attachment to GitHub's attachment storage (never asked for directly) */
+    static boolean allowedImageRedirect(String from, String to, Source s) {
+        if (allowedImage(to, s)) return true;
+        if (from == null || to == null || !allowedImage(from, s) || !from.startsWith("https://" + GITHUB_HOST + "/user-attachments/assets/")) return false;
+        return to.startsWith("https://" + GITHUB_ATTACHMENTS + "/");
+    }
+    // PEANUTS end
+
     /** The update the popup offers: the release, its version and its APK */
     static final class Update {
         final Release release; final int[] version; final Asset apk; final String sha256;   // sha256: lower-case hex, null when the asset has no digest

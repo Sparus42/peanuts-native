@@ -101,8 +101,8 @@ container images. Game folders and Lepton are never touched.
 
 ## What a start gives the host
 
-As the Android launcher's `GameActivity`: `DM_ROMFS` (the game's `.nup` with the package `pack.tsv` names), `DM_AOC_DIR` (a link `<n>.nup` per add-on, to the
-file that holds it), `DM_SAVE`, `DM_TEMP`, `DM_ROOT`, `DM_CTL`, `DM_FONT_DIR` (the firmware fonts), and `DM_PROFILE_PATH`, `DM_PROFILE_SEED`, `DM_PROFILE_PAIRS`,
+As the Android launcher's `GameActivity`: `DM_ROMFS` (the game's `.nup` with the package `pack.tsv` names; for a game played from its NSP / XCI files,
+`nsp:<base>|<update>` with `DM_NX_KEYS`, peanuts/docs/NSP-DIRECT.md), `DM_AOC_DIR` (a link `<n>.nup`, or `<n>.nsp`, per add-on, to the file that holds it), `DM_SAVE`, `DM_TEMP`, `DM_ROOT`, `DM_CTL`, `DM_FONT_DIR` (the firmware fonts), and `DM_PROFILE_PATH`, `DM_PROFILE_SEED`, `DM_PROFILE_PAIRS`,
 `DM_PROFILE_PROGRAMS` for the generic host, and `DM_NICK`, the user name games see: `nickname` in `settings.json`, else the Steam user's name (from
 Steam's `config/loginusers.vdf`), at most 32 bytes. `DM_LANG`, the game's language: `language` in `settings.json` (a console code such as `fr` or `en-GB`, for every game or under a
 game's title ID), else the system's (`LC_ALL`, `LC_MESSAGES`, `LANG`), fitted to the languages the game has (its NACP) as the console does; nothing when neither
@@ -119,7 +119,7 @@ Everything the manager writes is under `~/.local/share/peanuts` (`PEANUTS_DATA`)
 |---|---|
 | `host/<commit>/nxhost`, `host/<commit>/profiles/` | built hosts with their profiles; `host/current` is the one games start with |
 | `host/build` | the container build's folder (kept for the next, incremental build) |
-| `games/<name>/`, `work/<title ID>-work/` | `.nup` files imported from NSP files, and each built pack's work folder (shader cache) |
+| `games/<name>/`, `work/<title ID>-work/` | `.nup` files imported from compressed NSP files, `direct [<title ID>]/` (the code and `nsp-direct.tsv` of a game played from its uncompressed NSP / XCI files where they are; setting `nsp_direct`, on by default), and each built pack's work folder (shader cache) |
 | `companions-src/`, `companions-dl/`, `companions-build/` | the companions' checkout, downloaded packages and module builds |
 | `packs/<title ID>` | packs |
 | `saves/<title ID>`, `temp/<title ID>`, `root`, `aoc/<title ID>` | what `DM_SAVE`, `DM_TEMP`, `DM_ROOT` and `DM_AOC_DIR` point at |

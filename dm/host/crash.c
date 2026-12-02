@@ -15,6 +15,8 @@ static _Atomic int g_watch_pregame = 1;
 static _Atomic int g_watch_stage_idx;
 static char g_watch_stage[2][256] = {"startup", "startup"};
 static unsigned g_watch_stall;
+// PEANUTS: DM_STALL_DUMP
+static unsigned g_watch_dump_s;   // DM_STALL_DUMP=<s>: dump the threads (no exit) when no frame was presented for this long
 static void (*g_dump_hook)(void);
 static void (*g_wait_dump)(void);
 
@@ -52,6 +54,21 @@ static void *watchdog_main(void *arg) {
         { static int dumps; static uint64_t last_dump, dumped_for;
           if (g_watch_stall && !atomic_load(&g_watch_pregame) && atomic_load(&g_watch_tick) > 0 && now - last >= 1000000000ull && now - last < (uint64_t)g_watch_stall * 1000000000ull
               && dumps < 3 && dumped_for != last && (!last_dump || now - last_dump >= 10000000000ull)) { dumps++; last_dump = now; dumped_for = last; crash_dump_now("progress stalled for over 1 second"); } }
+        // PEANUTS: DM_STALL_DUMP
+        // DM_STALL_DUMP=<s>: the game's presents stopped for s seconds while the app is in the foreground (sound and the overlay usually go on). Dump what every guest thread waits on and the host's
+        // graphics wait points, without ending the game; again 10 s and 40 s into the same stall, so two dumps can be compared (a thread that spins shows its SVC count and CPU rising, a thread
+        // that waits for a signal nobody sends stays the same). A new stall (a frame in between) starts over. Needs a first frame (the loading before it is not a stall).
+        if (g_watch_dump_s && atomic_load(&g_watch_count) > 0) {
+            static uint64_t armed_for; static int stage;
+            if (armed_for != last) { armed_for = last; stage = 0; }   // progress since: a new stall
+            uint64_t idle = (now - last) / 1000000000ull;
+            static const unsigned after[3] = {0, 10, 40};
+            if (stage < 3 && idle >= (uint64_t)g_watch_dump_s + after[stage]) {
+                char why[96]; snprintf(why, sizeof why, "no frame presented for %llu s (dump %d of 3)", (unsigned long long)idle, stage + 1);
+                LOG("[RED] stall: %s", why);
+                crash_dump_now(why); stage++;
+            }
+        }
         if (g_watch_stall && now - last >= (uint64_t)g_watch_stall * 1000000000ull) {
             uint64_t sec = (now - last) / 1000000000ull;
             int idx = atomic_load(&g_watch_stage_idx);
@@ -182,6 +199,8 @@ static void crash_fault_where(int sig, const siginfo_t *si, int is_write) {
 #endif
     for (int i = 0; i < g_nfault_explain; i++) g_fault_explain[i](si->si_addr);
 }
+// PEANUTS: #976, the default when hle_sdk16.c is not linked (host tests); hle_sdk16.c's definition prints the game log's pending repeat count
+__attribute__((weak)) void diag_flush_repeats(int try_only) { (void)try_only; }
 static void on_crash(int sig, siginfo_t *si, void *uc_) {
     ucontext_t *uc = uc_;
     if (sig == SIGTRAP && g_trap_hook && g_trap_hook(uc)) return;
@@ -244,6 +263,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
         _exit(128 + sig);
     }
     funlockfile(stderr);
+    diag_flush_repeats(1);   // PEANUTS: #976, the game log's pending repeat count; trylock, never blocks here
     fprintf(stderr, "[dm] CRASH sig=%d", sig);
     off("addr", (uint64_t)si->si_addr); off("pc", PLAT_UC_PC(uc)); off("lr", PLAT_UC_LR(uc));
     fprintf(stderr, " sp=%#llx\n", (unsigned long long)PLAT_UC_SP(uc));
@@ -307,8 +327,11 @@ void crash_install(void) {
     // Found by reading the code: iOS main.m did setenv DM_WATCH=30 by default → the player's launch was killed by SIGALRM at 30 s; the no-progress watchdog defaulted to 15 s → the pause menu (ticks stopped) was killed at 15 s
     const char *watch = getenv("DM_WATCH"), *stall = getenv("DM_WATCH_STALL");
     if (watch) alarm(atoi(watch));
-    if (watch || stall) {
-        g_watch_stall = stall && atoi(stall) > 0 ? (unsigned)atoi(stall) : 15;
+    // PEANUTS: DM_STALL_DUMP
+    const char *sdump = getenv("DM_STALL_DUMP");
+    if (sdump && atoi(sdump) > 0) g_watch_dump_s = (unsigned)atoi(sdump);
+    if (watch || stall || g_watch_dump_s) {
+        g_watch_stall = watch || stall ? (stall && atoi(stall) > 0 ? (unsigned)atoi(stall) : 15) : 0;
         atomic_store(&g_watch_last_ns, watch_now_ns());
         pthread_t th; if (pthread_create(&th, NULL, watchdog_main, NULL)) die("watchdog thread");
         pthread_detach(th);

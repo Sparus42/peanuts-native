@@ -30,7 +30,7 @@ PROBLEM_FORMS = ('1_game_problem.yml', '2_build_problem.yml', '3_setup_problem.y
 # Words of the app the forms send players to (buttons, rows, settings, card labels): each must still be in the app's text
 APP_WORDS = ('Newest build', 'Newest game run', 'Share log', 'Save to a folder', 'Readiness check', 'Copy report', 'Ready, with limits', 'Not ready', 'Back up saves',
              'GPU driver', 'Swap screens', 'RAM saver', 'Frame generation', 'Frame rate cap', 'Game owned', 'Hold 60 fps', 'Dynamic resolution',
-             'FSR sharpness', 'Upscaler', 'Use fast cores', 'Console mode', 'Advanced switches', 'Tester settings', 'Build again', 'Build anyway',
+             'FSR sharpness', 'Upscaler', 'Use fast cores', 'Console mode', 'Advanced switches', 'Tester settings', 'Rebuild', 'Build anyway',
              'Wrong version', 'File gone', 'Not Supported Yet', 'Firmware', 'Keys', 'Restore saves', 'Import save')
 
 
@@ -227,6 +227,20 @@ class IssueForms(unittest.TestCase):
             opts = element(self.forms[name], 'release')['attributes']['options']
             self.assertEqual(opts[0], f'{v} (the newest)', name)
             self.assertIn('test or development build', opts[-1], name)
+
+    def test_an_older_release_always_has_an_answer(self):
+        import tempfile
+        want = {'0.1.9': ['0.1.9 (the newest)', '0.1.8', '0.1.7', '0.1.6 or older'],
+                '0.2.0': ['0.2.0 (the newest)', '0.1.x or older'],
+                '0.2.1': ['0.2.1 (the newest)', '0.2.0', '0.1.x or older'],
+                '0.2.2': ['0.2.2 (the newest)', '0.2.1', '0.2.0', '0.1.x or older'],
+                '0.2.3': ['0.2.3 (the newest)', '0.2.2', '0.2.1', '0.2.0 or older'],
+                '1.0.0': ['1.0.0 (the newest)', '0.x or older']}
+        for v, opts in want.items():
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d) / 'peanuts').mkdir()
+                (Path(d) / 'peanuts/VERSION').write_text(v + '\n', encoding='utf-8')
+                self.assertEqual(forms_mod.versions(Path(d))[:-1], opts, v)
 
     def test_the_problem_forms_ask_the_device_alike(self):
         first = self.forms[PROBLEM_FORMS[0]]

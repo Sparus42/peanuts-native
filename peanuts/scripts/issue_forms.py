@@ -48,12 +48,16 @@ def current(root=ROOT):
 
 def versions(root=ROOT):
     """The release options: the newest (peanuts/VERSION) and the two before it, then older ones and test builds"""
-    v = (root / 'peanuts/VERSION').read_text(encoding='utf-8').strip()
+    v = current(root)
     major, minor, patch = (int(x) for x in v.split('.'))
     out = [f'{v} (the newest)']
     out += [f'{major}.{minor}.{p}' for p in range(patch - 1, max(patch - 3, -1), -1)]
     if patch - 3 >= 0:
         out.append(f'{major}.{minor}.{patch - 3} or older')
+    elif minor > 0:   # early in a minor: the previous minor's releases still need an answer
+        out.append(f'{major}.{minor - 1}.x or older')
+    elif major > 0:
+        out.append(f'{major - 1}.x or older')
     out.append('A test or development build (say which in "Anything else")')
     return out
 
@@ -307,7 +311,7 @@ def game_problem():
                      'or a short video (a link to YouTube or similar is fine).'),
             searched([
                 ("The log is from the run with the problem, of this game (its file name starts with the game's title ID).", True),
-                ("I built the game again after the last app update (hold the cover › Storage › Build again), or it was built with this version.",
+                ("I built the game again after the last app update (its page › Build › Rebuild), or it was built with this version.",
                  False),
             ]),
             rules(),
@@ -373,7 +377,7 @@ def build_problem():
                 '\nIt holds the build\'s own log, its step logs, the job\'s state and a summary (the app, the device, memory, free space, and '
                 'why Android ended the app if it did). Never keys, game files, `.nup` files or saves. If you tried again since, that is fine: '
                 'the log keeps the recent tries one after the other.\n'), 'Drag the build log .zip here', required=True),
-            anything('The readiness report, what you tried (Resume, Build again, a restart), whether another game builds, a screenshot of the '
+            anything('The readiness report, what you tried (Resume, Retry, Rebuild, a restart), whether another game builds, a screenshot of the '
                      'card.'),
             searched([("The build log is of this game (its file name has the game's title ID).", True)]),
             rules('I build from a dump of a game I own, made with my own console.'),

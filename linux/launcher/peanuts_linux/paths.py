@@ -62,6 +62,7 @@ DEFAULTS = {
     'lepton_prefix': '',            # empty: found by lepton.find() under Steam's compatdata; 'off': never used; else the prefix to use
     'keys_source': '',              # the prod.keys the player chose (copied to the data folder's keys/prod.keys)
     'firmware_source': '',          # the firmware folder or .zip (or a folder of fonts) the player chose (fonts read into firmware/fonts)
+    'nsp_direct': True,             # Prepare plays uncompressed NSP / XCI files where they are (no .nup copy; they must stay there), as the Android app's Load NSP / XCI directly
     'nup_beside_nsp': False,        # .nup files made from NSP files: beside them, or under the data folder's games/
     'steam_user': '',               # empty: the Steam user with the newest localconfig.vdf
     'nickname': '',                 # the console user's name games see (DM_NICK); empty: the Steam user's name, else the host's default (Player)

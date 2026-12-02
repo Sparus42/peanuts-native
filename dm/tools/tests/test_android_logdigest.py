@@ -198,6 +198,29 @@ class LauncherDigest(unittest.TestCase):
         out = self.java('redact', self.file('\n'.join(lines))).split('\n')
         self.assertEqual(out[:len(lines)], [L.redact(x) for x in lines])
 
+    # PEANUTS(upstream-candidate) begin: the log stays over the picture only for a host failure, not for a game's own FATAL text (Dead Cells' first start)
+    def test_game_fatal_text_is_not_a_failure(self):
+        cases = [
+            ('[dm] [game] src/tool/File.hx:91: FATAL : Could not read save file.\n[dm] [nvn] frame 60', '0'),
+            ('[dm] FATAL TSD layout mismatch', '1'),
+            ('FATAL open main.patched.bin', '1'),
+            ('[dm] [game] fine\nCRASH sig=11 pc=0x1234', '1'),
+            ('[dm] [nvn] frame 60', '0'),
+        ]
+        for text, want in cases:
+            with self.subTest(text=text):
+                self.assertEqual(self.java('failed', self.file(text)).strip(), want)
+        # the tail's 2 KB window starts at a byte offset: a game's FATAL line cut before its "[game] " is not counted, a whole host FATAL line after it is
+        cut = [
+            ('ol/File.hx:91: FATAL : Could not read save file.\n[dm] [nvn] frame 60', '0'),
+            ('ol/File.hx:91: FATAL : Could not read save file.\n[dm] FATAL TSD layout mismatch', '1'),
+            ('ol/File.hx:91: FATAL : Could not read save file.', '0'),
+        ]
+        for text, want in cut:
+            with self.subTest(cut=text):
+                self.assertEqual(self.java('failed-cut', self.file(text)).strip(), want)
+    # PEANUTS(upstream-candidate) end
+
 
 class Packaging(unittest.TestCase):
     def test_tables_come_from_dm_tools(self):

@@ -121,7 +121,12 @@ void mavc_free(mavc *a) { (void)a; }
 void mavc_avcc(mavc *a, const uint8_t *p, size_t n) { (void)a; (void)p; (void)n; }
 void mavc_param_sets(mavc *a, const uint8_t *p, size_t n) { (void)a; (void)p; (void)n; }
 void mavc_set_rgba(mavc *a) { (void)a; }
+int mavc_colour(const mavc *a, int *bt709, int *full) { (void)a; (void)bt709; (void)full; return 0; }
 int mavc_decode(mavc *a, const uint8_t *p, int n, int64_t pts_us) { (void)a; (void)p; (void)n; (void)pts_us; return -1; }
 int mavc_take(mavc *a, int flush, uint8_t *nv12, int w, int h, int64_t *pts_us) { (void)a; (void)flush; (void)nv12; (void)w; (void)h; (void)pts_us; return 0; }
 void mavc_drop(mavc *a) { (void)a; }
 #endif
+
+// ---- Guest Vulkan (dm/gfx/vk_android/vka_guest.c, a game that draws with its own Vulkan, such as Hades II): Android only for now, so every game draws through the replay ----
+int vka_guest_enabled(void) { return 0; }
+void *vka_guest_import(const char *name) { (void)name; return NULL; }
