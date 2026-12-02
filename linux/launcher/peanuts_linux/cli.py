@@ -201,6 +201,8 @@ def cmd_update(args):
     s, d, lp = context(args)
     try:
         if args.channel:
+            if args.channel == 'main' and relmod.packaged():
+                raise relmod.ReleaseError('the main channel needs a git clone of the source (linux/launcher/README.md): this is a release package')
             s['channel'] = args.channel
             s.save()
         if args.list:
@@ -213,8 +215,11 @@ def cmd_update(args):
                 print(f'not checked: {e}', file=sys.stderr)
             print(f'channel: {relmod.channel(s)}; looked in: {", ".join(relmod.sources(s))}; this is: {relmod.describe(d)}')
             return 0
-        if not args.no_host:
-            relmod.update(s, d, to=args.to, jobs=args.jobs, build=not args.no_build)
+        if args.install_from:
+            relmod.install_from(d, args.install_from)
+        elif not args.no_host:
+            if relmod.update(s, d, to=args.to, jobs=args.jobs, build=not args.no_build):
+                print('Peanuts was updated: the next start of the manager uses the new version')
     except (relmod.ReleaseError, hostmod.HostError, OSError) as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1
@@ -335,6 +340,7 @@ def main(argv=None):
     p.add_argument('--no-steam', action='store_true', help='leave the Steam entries as they are')
     p.add_argument('--no-host', action='store_true', help='only set --channel (install.sh)')
     p.add_argument('--no-build', action='store_true', help='download the host, never build it here (install.sh)')
+    p.add_argument('--install-from', metavar='FOLDER', help='install the unpacked release package in FOLDER (its install.sh)')
     p.add_argument('-j', '--jobs', type=int)
     p.set_defaults(fn=cmd_update)
     p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart, remove (every Peanuts entry, for uninstall.sh)')

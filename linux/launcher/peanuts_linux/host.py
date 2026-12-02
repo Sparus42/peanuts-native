@@ -41,6 +41,9 @@ class HostError(Exception):
 
 
 def commit():
+    """The commit of this source tree: git's, or a release package's commit file (linux/release/README.md)"""
+    if not (REPO / '.git').exists() and (REPO / 'commit').is_file():
+        return (REPO / 'commit').read_text().strip() or 'local'
     try:
         c = subprocess.run(['git', '-C', str(REPO), 'rev-parse', '--short=12', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
         dirty = subprocess.run(['git', '-C', str(REPO), 'status', '--porcelain', '--untracked-files=no', '--', '.', ':!linux/launcher'],
