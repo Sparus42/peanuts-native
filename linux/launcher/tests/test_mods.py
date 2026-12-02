@@ -150,6 +150,96 @@ class TestInstall(ModFixture):
         self.assertFalse((self.root / 'data/mods/escape').exists())
 
 
+ADDON2 = f'{int(TID, 16) + 0x1002:016X}'   # the game's add-on 2
+
+
+class TestAddOnsAndCard(ModFixture):
+    def test_layouts(self):
+        self.assertEqual((mods.add_on_index(ADDON2, TID), mods.add_on_index(TID, TID), mods.add_on_index('0100000000011002', TID)), (2, 0, 0))
+        # Atmosphère: the game's files, an add-on's, and the SD card folders beside atmosphere/ (with a plugin: a code mod)
+        m = self.install(zipped(self.root / 'Cobalt.zip', {f'atmosphere/contents/{TID}/romfs/a': 'a', f'atmosphere/contents/{ADDON2}/romfs/b': 'b',
+                                                            'engage/mods/x/plugin.nro': 'NRO', 'switch/app.nro': 'hb', '__MACOSX/._x': ''}))
+        self.assertEqual(m.add_ons(), [2])
+        self.assertTrue((m.add_on_romfs(2) / 'b').is_file())
+        self.assertTrue((m.sdcard / 'engage/mods/x/plugin.nro').is_file())
+        self.assertEqual([f.name for f in m.nros()], ['plugin.nro'])    # not the homebrew app in switch/
+        self.assertEqual(m.kind, mods.KIND_CODE)
+        # files for an add-on alone, Ryujinx layout: named after the mod folder
+        m = self.install(zipped(self.root / 'x.zip', {f'mods/contents/{ADDON2}/Hats/romfs/c': 'c'}))
+        self.assertEqual((m.name, m.add_ons(), m.kind), ('Hats', [2], mods.KIND_FILES))
+        # an SD card's root alone (a mod for a mod with code)
+        m = self.install(zipped(self.root / 'Lyn.zip', {'engage/mods/lyn/data.bin': 'd'}))
+        self.assertEqual((m.name, m.has_sdcard(), m.kind), ('Lyn', True, mods.KIND_FILES))
+        # Skyline's plugins in romfs: code
+        m = self.install(tree(self.src / 'Sky', {'romfs/skyline/plugins/libx.nro': 'n'}))
+        self.assertEqual(m.kind, mods.KIND_CODE)
+
+    def test_overlays(self):
+        a = self.install(tree(self.src / 'A', {f'{ADDON2}/romfs/x': 'x', 'romfs/f': 'f'}))
+        b = self.install(tree(self.src / 'B', {'aoc/2/romfs/y': 'y', 'aoc/3/romfs/z': 'z'}))   # a folder put there by Peanuts' own layout
+        c = self.install(zipped(self.root / 'C.zip', {'card/z': 'z'}))
+        ms = mods.listing(self.dirs, TID)
+        self.assertEqual(mods.add_on_overlays(ms), {2: f'{a.add_on_romfs(2)}:{b.add_on_romfs(2)}', 3: str(b.add_on_romfs(3))})
+        self.assertEqual(mods.sdcard_overlay(ms), str(c.sdcard))
+        hd = self.dirs.host / 'abc'
+        (hd / 'profiles').mkdir(parents=True)
+        (hd / 'profiles' / f'{TID}.profile.bin').write_bytes(b'p')
+        argv, env, _ = run.environment(self.game(), self.settings, self.dirs, None, hd, log=self.log, prepare=False)
+        self.assertEqual((env['DM_AOC_OVERLAY_2'], env['DM_AOC_OVERLAY_3'], env['DM_SDCARD_OVERLAY']),
+                         (mods.add_on_overlays(ms)[2], mods.add_on_overlays(ms)[3], str(c.sdcard)))
+        self.assertEqual(env['DM_SDCARD'], str(self.dirs.root / 'sdcard' / TID))
+        self.assertNotIn('DM_VK_SHLIB_MODS', env)
+
+    def test_nro_build_args(self):
+        self.install(zipped(self.root / 'Cobalt.zip', {'engage/mods/x/plugin.nro': 'NRO', f'atmosphere/contents/{TID}/romfs/a': 'a'}))
+        seen = {}
+
+        def fake_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None, try_updates=False):
+            seen['args'] = list(pack_args)
+            return pack.Pack(out)
+        with mock.patch.object(prepare, '_container_build', fake_build):
+            mods.build_variant(self.game(), self.settings, self.dirs, log=self.log)
+        self.assertEqual(seen['args'][-2:], ['--mod-nro', f'/data/mods/{TID}/Cobalt/sdcard/engage/mods/x/plugin.nro'])
+
+
+class TestModShaders(ModFixture):
+    def test_translate(self):
+        chain = library.chain_version()
+        files = self.install(tree(self.src / 'Files', {'romfs/f': 'f'}))
+        self.install(tree(self.src / 'Card', {'cheats/x.txt': 'c'}))   # no files: nothing to translate
+        g = self.game()
+        self.assertEqual((g.state, g.mod_shaders_todo), (library.READY, ['Files']))
+        scripts = []
+
+        def fake_run(dirs, script, log, jobs=None):
+            scripts.append(script)
+            d = mods.shaders_dir(files, chain)
+            d.mkdir(parents=True)
+            (d / mods.SHADER_LIB).write_bytes(b'lib')
+        with mock.patch.object(prepare, 'container_run', fake_run):
+            said = mods.bring_up_to_date(g, self.settings, self.dirs, log=self.log)
+        self.assertEqual(said, 'shaders of 1 mod translated')
+        self.assertIn(f'mod_shaders.py /data/mods/{TID}/Files/romfs /data/packs/{TID}/', scripts[0])
+        self.assertIn(f'/data/mods/{TID}/Files/shaders', scripts[0])
+        g = self.game()
+        self.assertEqual(g.mod_shaders_todo, [])
+        hd = self.dirs.host / 'abc'
+        (hd / 'profiles').mkdir(parents=True)
+        (hd / 'profiles' / f'{TID}.profile.bin').write_bytes(b'p')
+        _, env, _ = run.environment(g, self.settings, self.dirs, None, hd, log=self.log, prepare=False)
+        self.assertEqual(env['DM_VK_SHLIB_MODS'], str(mods.shader_lib(files, chain)))
+        # a mod the tool fails on is marked and not asked again at this version
+        other = self.install(tree(self.src / 'Other', {'romfs/g': 'g'}))
+
+        def failing(dirs, script, log, jobs=None):
+            raise RuntimeError('boom')
+        with mock.patch.object(prepare, 'container_run', failing):
+            said = mods.bring_up_to_date(self.game(), self.settings, self.dirs, log=self.log)
+        self.assertIn('Other could not be translated', said)
+        self.assertTrue((mods.shaders_dir(other, chain) / mods.SHADERS_FAILED).is_file())
+        self.assertEqual(self.game().mod_shaders_todo, [])
+
+
 class TestOrder(ModFixture):
     def test_order_switches_remove(self):
         for n in ('A', 'B', 'C'):
@@ -171,7 +261,7 @@ class TestCodeMods(ModFixture):
     def test_plan(self):
         a = mods.Mod(tree(self.src / 'a', {'exefs/subsdk1': 'x', 'exefs/main.npdm': 'n', f'exefs/{BID}.ips': b'PATCHEOF'}))
         b = mods.Mod(tree(self.src / 'b', {'exefs/subsdk1': 'y', 'exefs/main': 'm', 'exefs_patches/s/1.ips': b'PATCHEOF'}))
-        modules, source, patches, pch = mods.plan(['main', 'subsdk0', 'sdk'], [a, b])
+        modules, source, patches, pch, nros = mods.plan(['main', 'subsdk0', 'sdk'], [a, b])
         self.assertEqual(modules, ['main', 'subsdk0', 'subsdk1', 'sdk'])
         self.assertEqual({k: v.folder for k, v in source.items()}, {'subsdk1': 'a', 'main': 'b'})
         self.assertEqual(patches, [a.exefs, b.exefs_patches / 's'])

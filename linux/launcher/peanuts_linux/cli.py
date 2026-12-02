@@ -137,8 +137,8 @@ def cmd_mods(args):
             raise modsmod.ModError(f'mods {a} needs ' + ('a folder, .zip or .pchtxt file' if a == 'add' else 'the mod\'s folder name (peanuts mods <title ID> lists them)'))
         if a == 'add':
             m = modsmod.install(d, tid, name, g.pack)
-            if m.kind == modsmod.KIND_CODE:
-                print(f'{m.name} changes the game\'s code: make the build with mods with `peanuts mods {tid} build`')
+            if m.kind == modsmod.KIND_CODE or m.has_romfs():
+                print(f'{m.name}: make the build with mods and translate the shaders its files bring with `peanuts mods {tid} build`')
         elif a in ('on', 'off'):
             modsmod.set_enabled(d, tid, name, a == 'on')
         elif a in ('up', 'down'):
@@ -146,8 +146,7 @@ def cmd_mods(args):
         elif a == 'remove':
             modsmod.remove(d, tid, name)
         elif a == 'build':
-            if modsmod.build_variant(g, s, d, jobs=args.jobs) is None:
-                print('no code mod is on: nothing to build')
+            print(modsmod.bring_up_to_date(g, s, d, jobs=args.jobs))
             return 0
     except (modsmod.ModError, prepare.PrepareError, hostmod.HostError, OSError) as e:
         print(f'peanuts: {e}', file=sys.stderr)
@@ -156,10 +155,13 @@ def cmd_mods(args):
     if not g.mods:
         print(f'{g.name} has no mods (peanuts mods {tid} add <folder, .zip or .pchtxt>)')
     for m in g.mods:
-        parts = [p for p, on in (('romfs', m.has_romfs()), ('code', m.kind == modsmod.KIND_CODE), ('cheats', m.has_cheats())) if on]
+        parts = [p for p, on in (('romfs', m.has_romfs()), ('code', m.kind == modsmod.KIND_CODE), ('cheats', m.has_cheats()),
+                                 ('add-ons ' + ','.join(map(str, m.add_ons())), m.add_ons()), ('sd card', m.has_sdcard())) if on]
         print(f'{m.order + 1:2}. {"on " if m.enabled else "off"}  {m.folder}' + (f' ({", ".join(parts)})' if parts else ''))
     if g.variant_id:
         print(f'build with mods: {"ready" if g.variant else g.variant_problem} ({g.variant_id})')
+    if g.mod_shaders_todo:
+        print(f'shaders not translated yet: {", ".join(g.mod_shaders_todo)} (peanuts mods {tid} build)')
     return 0
 
 
@@ -358,7 +360,7 @@ def main(argv=None):
     p.add_argument('--updates', choices=('ask', 'skip', 'try'), default='ask',
                    help='updates the profile has no build for: ask (on a terminal; else skip), skip them, or try building with the newest (untested)')
     p.set_defaults(fn=cmd_prepare)
-    p = sub.add_parser('mods', help='a game\'s mods: list, add <folder, .zip or .pchtxt>, on|off|up|down|remove <mod>, build (the build with its code mods)')
+    p = sub.add_parser('mods', help='a game\'s mods: list, add <folder, .zip or .pchtxt>, on|off|up|down|remove <mod>, build (the build with its code mods, the shaders its mods bring)')
     p.add_argument('title_id')
     p.add_argument('action', choices=('list', 'add', 'on', 'off', 'up', 'down', 'remove', 'build'), nargs='?', default='list')
     p.add_argument('name', nargs='?', help='the mod\'s folder name; for add, what to install')

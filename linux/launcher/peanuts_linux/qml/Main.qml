@@ -443,8 +443,9 @@ ApplicationWindow {
                 for (var i = 0; i < backend.games.length; i++) if (backend.games[i].title_id === game.title_id) return backend.games[i]
                 return game
             }
-            // code mods on and their build not ready: it is made when the page is left (so several switches make one build), or with its row
-            property bool needsBuild: live.state === "needs-mod-build"
+            // code mods on and their build not ready, or mods whose shaders are not translated: done when the page is left (so several switches make one build),
+            // or with its row
+            property bool needsBuild: live.state === "needs-mod-build" || (live.mod_shaders_todo || []).length > 0
             property var mods: { backend.games; return backend.modList(game.title_id) }
             property var items: mods.map(function (m) { return { kind: "mod", mod: m } })
                 .concat(needsBuild ? [{ kind: "build" }] : [])
@@ -502,7 +503,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: theme.font * 0.95; font.bold: true
                                 color: modelData.kind === "mod" && !m.enabled ? theme.dim : theme.text
                                 text: modelData.kind === "mod" ? (m.enabled ? "\u25CF  " : "\u25CB  ") + m.name
-                                    : modelData.kind === "build" ? "Build with mods now"
+                                    : modelData.kind === "build" ? (live.state === "needs-mod-build" ? "Build with mods now" : "Translate the mods' shaders now")
                                     : modelData.kind === "add" ? "Add a mod\u2026" : "Back"
                             }
                             Label {
@@ -511,9 +512,12 @@ ApplicationWindow {
                                 color: modelData.kind === "build" ? theme.warn : modelData.kind === "mod" && m.enabled ? theme.good : theme.dim
                                 text: modelData.kind === "mod"
                                       ? (m.enabled ? "On" : "Off") + "  \u00B7  " + [m.code ? "changes the game's code" : "", m.romfs ? "files" : "",
+                                                                                     m.addons.length ? "files for its add-ons" : "", m.sdcard ? "SD card files" : "",
                                                                                      m.cheats ? "cheats (not used on Linux yet)" : ""].filter(function (x) { return x }).join(", ")
-                                      : modelData.kind === "build" ? (live.variant_problem === "not built" ? "The code mods that are on need a build of the game with them (a few minutes)"
-                                                                     : "Their build is " + live.variant_problem) + ". It also starts when you leave this page."
+                                      : modelData.kind === "build" ? (live.state !== "needs-mod-build"
+                                                                      ? "Any new models in " + live.mod_shaders_todo.join(", ") + " draw only once their shaders are translated (a minute or two for each mod)"
+                                                                      : live.variant_problem === "not built" ? "The code mods that are on need a build of the game with them (a few minutes)"
+                                                                      : "Their build is " + live.variant_problem) + ". It also starts when you leave this page."
                                       : modelData.kind === "add" ? "A mod's folder (romfs/, exefs/ inside), an Atmosphère or yuzu/Eden layout, its .zip, or a .pchtxt patch" : ""
                             }
                         }

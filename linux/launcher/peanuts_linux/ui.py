@@ -342,9 +342,8 @@ class Backend(QObject):
             return
 
         def fn(log):
-            modsmod.build_variant(g, self.settings, self.dirs, log)
-            return 'Build with mods ready: start the game from Steam'
-        self._start('Building with mods', fn, g)
+            return modsmod.bring_up_to_date(g, self.settings, self.dirs, log) + ': start the game from Steam'
+        self._start('Getting the mods ready', fn, g)
 
     def _install_mod(self, tid, path):
         g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
@@ -355,9 +354,11 @@ class Backend(QObject):
 
         def fn(log):
             m = modsmod.install(self.dirs, tid, path, g.pack, log)
-            if m.kind != modsmod.KIND_CODE:
-                return f'{m.name} installed: it is on from the game\'s next start'
-            return f'{m.name} installed. It changes the game\'s code, so the game needs a build with it: it starts when you leave the Mods page'
+            if m.kind == modsmod.KIND_CODE:
+                return f'{m.name} installed. It changes the game\'s code, so the game needs a build with it: it starts when you leave the Mods page'
+            if m.has_romfs():
+                return f'{m.name} installed: it is on from the game\'s next start. Leaving the Mods page translates the shaders its files bring'
+            return f'{m.name} installed: it is on from the game\'s next start'
         self._start('Installing a mod', fn, g)
         return 'task'
 
