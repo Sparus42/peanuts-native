@@ -344,7 +344,7 @@ class Backend(QObject):
         def fn(log):
             modsmod.build_variant(g, self.settings, self.dirs, log)
             return 'Build with mods ready: start the game from Steam'
-        self._start(f'{g.name}: building with mods', fn)
+        self._start('Building with mods', fn, g)
 
     def _install_mod(self, tid, path):
         g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
@@ -358,7 +358,7 @@ class Backend(QObject):
             if m.kind != modsmod.KIND_CODE:
                 return f'{m.name} installed: it is on from the game\'s next start'
             return f'{m.name} installed. It changes the game\'s code, so the game needs a build with it: it starts when you leave the Mods page'
-        self._start(f'{g.name}: installing a mod', fn)
+        self._start('Installing a mod', fn, g)
         return 'task'
 
     @Slot(str, bool)
