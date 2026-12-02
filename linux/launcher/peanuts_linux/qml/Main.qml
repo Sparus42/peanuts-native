@@ -95,6 +95,8 @@ ApplicationWindow {
                     cellHeight: cellWidth * 1.35
                     highlightFollowsCurrentItem: false
                     keyNavigationWraps: false
+                    // there is no highlight item for the view to follow, so it keeps the chosen game in view itself
+                    onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, GridView.Contain)
                     Keys.onReturnPressed: if (currentIndex >= 0) stack.push(gamePage, { game: backend.games[currentIndex] })
                     Keys.onUpPressed: (event) => {
                         if (count === 0) { bSetup.forceActiveFocus(); return }
@@ -439,6 +441,10 @@ ApplicationWindow {
                 spacing: theme.pad
                 Label { text: backend.log.length ? backend.log[0] : ""; color: theme.text; font.pixelSize: theme.font * 1.3; font.bold: true }
                 BusyIndicator { running: backend.busy; visible: backend.busy; Layout.preferredHeight: theme.font * 2; Layout.preferredWidth: theme.font * 2 }
+                // a Prepare: start the game from Steam when it is done (the manager quits; Steam then counts it as played)
+                PButton { visible: backend.busy && backend.launchOffered; focus: visible
+                          text: "Launch when ready: " + (backend.launchWhenReady ? "on" : "off")
+                          onActivated: backend.launchWhenReady = !backend.launchWhenReady }
                 Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     color: theme.card; radius: theme.pad / 2
