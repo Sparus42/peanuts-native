@@ -148,6 +148,8 @@ def evaluate(g, settings, dirs, lepton, chain=None):
             g.icon = f.meta('icon')
     if g.icon is None and lepton is not None:
         g.icon = lepton.icon(g.title_id)
+    if g.icon is None and (dirs.icons / f'{g.title_id}.png').is_file():
+        g.icon = dirs.icons / f'{g.title_id}.png'
     if profile_dir(g.title_id) is None:
         g.state, g.note = NO_PROFILE, 'This checkout has no profile for this game (dm/games/' + g.title_id + ')'
         return g
@@ -171,3 +173,31 @@ def evaluate(g, settings, dirs, lepton, chain=None):
         return g
     g.state, g.note = READY, ''
     return g
+
+
+def fetch_icon(g, dirs):
+    """Reads the icon of a game that has none yet (only encrypted NSP / XCI files, which Prepare has not imported) out of its base file, else an update, with the
+    player's keys and the importer a release's host comes with, into the data folder's icons/<title ID>.png. Returns the path, or None (no keys, no importer,
+    or the file has none)"""
+    import subprocess
+    from . import host as hostmod
+    hd = hostmod.current(dirs)
+    cli = hd / 'nximport_cli' if hd else None
+    if cli is None or not cli.is_file() or not dirs.prod_keys.is_file():
+        return None
+    out = dirs.icons / f'{g.title_id}.png'
+    tmp = out.with_suffix('.tmp')
+    dirs.icons.mkdir(parents=True, exist_ok=True)
+    tries = [(f.path, g.title_id) for f in g.files if f.package('base')] + [(f.path, '-') for f in g.files if any(p.kind == 'update' for p in f.packages)]
+    for path, tid in tries:
+        if path.suffix.lower() == '.nup':
+            continue
+        try:
+            r = subprocess.run([str(cli), '--keys', str(dirs.prod_keys), 'icon', str(path), tid, str(tmp)], capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+            os.replace(tmp, out)
+            return out
+    tmp.unlink(missing_ok=True)
+    return None

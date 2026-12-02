@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 REPO = HERE.parents[2]
 
-from peanuts_linux import host, library, nupinfo, pack, paths, prepare, run, setup, steam, steamlive, lepton as leptonmod  # noqa: E402
+from peanuts_linux import host, library, nupinfo, pack, paths, prepare, progress, run, setup, steam, steamlive, lepton as leptonmod  # noqa: E402
 
 TID = '010028600EBDA000'   # a profile the repository has (Super Mario 3D World + Bowser's Fury)
 
@@ -147,6 +147,62 @@ class TestLibrary(Fixture):
         make_nup(self.games / 'other', 'Other', base_tid='0100FFFFFFFF0000', update=0, addons=())
         g = library.scan(self.settings, self.dirs, None)['0100FFFFFFFF0000']
         self.assertEqual(g.state, library.NO_PROFILE)
+
+
+    def test_nsp_icon(self):
+        """A game with only NSP files gets its icon from the release host's importer, once, into icons/"""
+        (self.games / 'NSP').mkdir()
+        (self.games / 'NSP/Some Game [0100AAAA00000000][v0].nsp').write_bytes(b'')
+        (self.games / 'NSP/Some Game [0100AAAA00000800][v65536].nsp').write_bytes(b'')
+        g = library.scan(self.settings, self.dirs, None)['0100AAAA00000000']
+        self.assertIsNone(g.icon)
+        self.assertIsNone(library.fetch_icon(g, self.dirs))   # no host, no keys
+        hd = self.dirs.host / 'abc'
+        hd.mkdir(parents=True)
+        (hd / 'nxhost').write_bytes(b'')
+        calls = self.root / 'calls'
+        (hd / 'nximport_cli').write_text(f'#!/bin/sh\necho "$@" >> {calls}\n[ "$5" = "-" ] && printf PNG > "$6"\nexit 0\n')
+        (hd / 'nximport_cli').chmod(0o755)
+        (self.dirs.host / 'current').symlink_to('abc')
+        self.dirs.keys.mkdir(parents=True)
+        self.dirs.prod_keys.write_text('k = 00\n')
+        self.assertEqual(library.fetch_icon(g, self.dirs), self.dirs.icons / '0100AAAA00000000.png')
+        tried = calls.read_text().splitlines()
+        self.assertIn(' 0100AAAA00000000 ', tried[0])
+        self.assertIn(' - ', tried[1])   # the base file had no icon: the update's
+        self.assertEqual(library.scan(self.settings, self.dirs, None)['0100AAAA00000000'].icon, self.dirs.icons / '0100AAAA00000000.png')
+
+
+class TestProgress(unittest.TestCase):
+    def test_steps(self):
+        p = progress.Progress()
+        self.assertEqual(p.fraction, 0)
+        p.line('probing the inputs')
+        self.assertTrue(p.line('  [   3.2s] unpack/abc.nca               512 / 4096 MiB'))
+        self.assertEqual((p.label, p.detail), ('Step 1 of 5: Reading the game files', '512 of 4,096 MB'))
+        p.line('+ /opt/peanuts-env/bin/python /src/scripts/pack_android.py /data/games/x.nup --out /data/work')
+        p.line('stage: part 1 of 3')
+        p.line('progress 500 1000 code')
+        self.assertEqual((p.label, p.detail), ('Step 2 of 5: Converting the code', 'part 1 of 3'))
+        code = p.fraction
+        p.line('shaders: building the Vulkan library /data/a b/lib from /pkg with python (J=8; about 10 minutes on DKB)')
+        p.line('progress 50 100 vk')
+        self.assertEqual((p.label, p.detail), ('Step 4 of 5: Building the shaders', '50 of 100'))
+        self.assertGreater(p.fraction, code)
+        p.line('pack ready: /data/packs/X')
+        self.assertEqual(p.label, 'Step 5 of 5: Finishing')
+
+    def test_capture_does_not_go_back(self):
+        """Fire Emblem: Three Houses builds twice around its capture: the second build's import and code lines leave the bar where it is"""
+        p = progress.Progress(capture=True)
+        p.line('progress 1000 1000 code')
+        p.line('booting Fire Emblem: Three Houses hidden to capture its run-time shaders (host log: /x)')
+        at = p.fraction
+        for s in ('probing the inputs', 'progress 10 1000 code', '+ python /src/scripts/pack_android.py x'):
+            p.line(s)
+        self.assertEqual((p.label, p.fraction), ('Step 3 of 6: Capturing the shaders the game makes as it runs', at))
+        p.line('progress: 3/12')
+        self.assertEqual(p.label, 'Step 4 of 6: Finding the shaders')
 
 
 class TestRun(Fixture):

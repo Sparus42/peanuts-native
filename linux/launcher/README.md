@@ -126,6 +126,7 @@ Everything the manager writes is under `~/.local/share/peanuts` (`PEANUTS_DATA`)
 | `importer-build/` | the importer (`nximport_cli`), built in the container to read a firmware |
 | `companions/` | Eden Duo packages (the host's default search folder, [companions/README.md](../companions/README.md)) |
 | `logs/` | one log per start |
+| `icons/<title ID>.png` | icons of games that have only NSP or XCI files so far, read with your keys by the release host's importer (a `.nup` keeps its own) |
 
 ## Building a pack
 
