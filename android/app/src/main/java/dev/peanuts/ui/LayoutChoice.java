@@ -39,6 +39,9 @@ public final class LayoutChoice {
             "Everything in one place over the game.",
             "The game in full view on top, the menu below."};
 
+    /** Whether this start asked (another question waits for the next one) */
+    static boolean asking() { return asked; }
+
     /** Home's list, each time it fills: the question while no layout is picked, once a run, at most TIMES in all, never in the run of the setup */
     public static void offer(Activity a) {
         if (!PeanutsPrefs.setupDone(a)) { setupRun = true; return; }

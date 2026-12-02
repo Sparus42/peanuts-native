@@ -6,11 +6,48 @@ from pathlib import Path
 from . import nupinfo
 
 FORMAT = '1'
+DIRECT = 'nsp-direct.tsv'   # a game played from its NSP / XCI files where they are (peanuts/docs/NSP-DIRECT.md): ExeFS and this manifest only
 NUP_REF = re.compile(r'^(?P<file>.*?\.(?:nup|nsp)):(?P<sel>base|update/\d+|addon/[0-9a-fA-F]{16})(?:/(?P<rest>.*))?$', re.I)
 
 
 class PackError(Exception):
     pass
+
+
+class Direct:
+    """A direct game's folder (nximport_cli exefs): nsp-direct.tsv names the base, the update and the add-ons' files, which stay where they are"""
+    def __init__(self, folder):
+        self.dir = Path(folder)
+        self.base = self.update = None
+        self.aoc = {}   # add-on index -> its file
+        rows = {}
+        for line in (self.dir / DIRECT).read_text(encoding='utf-8').splitlines():
+            k, _, v = line.partition('\t')
+            rows.setdefault(k, []).append(v)
+        if (rows.get('format') or [''])[0] != '1':
+            raise PackError(f'{self.dir / DIRECT}: not format 1')
+        self.title_id = (rows.get('title_id') or [''])[0].upper()
+        self.base = (rows.get('base') or [None])[0]
+        self.update = (rows.get('update') or [None])[0]
+        for v in rows.get('aoc', []):
+            n, _, rest = v.partition('\t')
+            _, _, path = rest.partition('\t')
+            if n.isdigit() and path:
+                self.aoc[int(n)] = path
+
+    def files(self):
+        return [f for f in (self.base, self.update, *self.aoc.values()) if f]
+
+    def missing(self):
+        return [f for f in self.files() if not os.path.isfile(f)]
+
+    def romfs_spec(self):
+        """DM_ROMFS: nsp:<base>[|<update>], the host reads the RomFS out of the files (it needs DM_NX_KEYS)"""
+        return 'nsp:' + '|'.join(f for f in (self.base, self.update) if f)
+
+
+def is_direct(path):
+    return Path(path).is_dir() and (Path(path) / DIRECT).is_file()
 
 
 class Pack:
@@ -70,6 +107,12 @@ class Pack:
     def romfs_spec(self, game):
         """DM_ROMFS for this pack with game (a .nup or .nsp file, or a dump folder)"""
         game = Path(game)
+        if is_direct(game):
+            d = Direct(game)
+            gone = d.missing()
+            if gone:
+                raise PackError(f'{Path(gone[0]).name} is gone from {Path(gone[0]).parent}: put it back, or Prepare the game again')
+            return d.romfs_spec()
         if game.is_dir():
             p = game / self.romfs
             if p.is_dir():
@@ -89,6 +132,14 @@ class Pack:
         """DM_AOC_DIR's links, name -> target, as Pack.aocLinks makes them: <n>.nup -> the .nup that holds add-on n (the low 12 bits of its title ID)"""
         game = Path(game)
         out = {}
+        if is_direct(game):   # <n>.nsp -> the add-on's own file, as Pack.aocLinks makes them for a direct game
+            files = Direct(game).aoc
+            for n in sorted(self.aoc):
+                if n in files and os.path.isfile(files[n]):
+                    out[f'{n}.nsp'] = files[n]
+                elif problems is not None:
+                    problems.append(f'add-on {n}: its file {files.get(n, "(not in " + DIRECT + ")")} is not there: the game runs without it')
+            return out
         if game.is_dir():
             for n, rel in sorted(self.aoc.items()):
                 t = game / rel

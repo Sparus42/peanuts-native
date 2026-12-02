@@ -66,6 +66,16 @@ public final class BuildLogJvmTest {
         f.delete();
     }
 
+    /** PEANUTS: the build log's "holds" words from the importer's probe: kind, title ID, version, a DLC's name (braces in it included); nothing from nothing */
+    private static void holds() {
+        check(BuildLogBundle.holds(null) == null && BuildLogBundle.holds("[]") == null, "no probe, no words");
+        String upd = "[{\"title_id\":\"010055d009f78800\",\"app_id\":\"010055d009f78000\",\"kind\":1,\"version\":327680,\"name\":\"Fire Emblem\",\"size\":1}]";
+        check("update 010055D009F78800 v327680".equals(BuildLogBundle.holds(upd)), "update: " + BuildLogBundle.holds(upd));
+        String two = "[{\"title_id\":\"0100A1B2C3D41001\",\"kind\":2,\"version\":65536,\"name\":\"Pass {1} \\\"Gold\\\"\"},{\"title_id\":\"0100A1B2C3D41002\",\"kind\":2,\"version\":0,\"name\":\"\"}]";
+        check("dlc 0100A1B2C3D41001 v65536 \"Pass {1} \"Gold\"\"; dlc 0100A1B2C3D41002 v0".equals(BuildLogBundle.holds(two)), "two DLC: " + BuildLogBundle.holds(two));
+        check("base 0100000000010000 v0".equals(BuildLogBundle.holds("[{\"title_id\":\"0100000000010000\",\"kind\":0,\"version\":0}]")), "base");
+    }
+
     public static void main(String[] a) throws Exception {
         File root = Files.createTempDirectory("buildlog").toFile();
         try {
@@ -75,6 +85,7 @@ public final class BuildLogJvmTest {
             jobs(new File(root, "jobs"));
             zip(new File(root, "zip"));
             words();
+            holds();   // PEANUTS: the build log's probe words
         } finally {
             deleteTree(root);
         }

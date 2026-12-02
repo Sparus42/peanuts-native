@@ -58,6 +58,10 @@ Steps 1, 2 and 4 are required.
 Back in the library, open a game and press **Prepare**. This imports NSP files, rewrites the game's code, translates its shaders and installs its
 Eden Duo companion. It takes a long time: Super Mario Odyssey took about 30 minutes on the Thor. Keep the Thor awake and plugged in.
 
+Uncompressed `.nsp` and `.xci` files are played where they are: Prepare copies only the game's code (tens of MB), not the whole game, so **leave those
+files where they are** afterwards. If one is moved or deleted, the library says which, and the game needs Prepare again. Compressed files (`.nsz`, `.xcz`)
+are imported into a `.nup` copy as before. To always import, set `"nsp_direct": false` in `~/.config/peanuts/settings.json`.
+
 When it finishes, the manager adds the game to Steam. Press **Restart Steam** (top row) and the game appears in your library. Start it from Steam like any
 other game. Steam Input works as usual, so you can rebind controls in Steam.
 

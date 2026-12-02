@@ -83,6 +83,19 @@ def _inputs(game, settings, log=print, try_updates=False):
     return files
 
 
+def direct_wanted(game, settings, try_updates=False):
+    """Whether Prepare plays this game from its NSP / XCI files where they are (peanuts/docs/NSP-DIRECT.md) instead of importing them into a .nup: the
+    setting nsp_direct (on by default) and inputs that are all uncompressed .nsp / .xci files. A file that holds compressed (.ncz) content inside is found by
+    the extract, which then falls back to the .nup import"""
+    if not settings.get('nsp_direct', True):
+        return False
+    files = _inputs(game, settings, lambda *a: None, try_updates)
+    return bool(files) and all(f.suffix.lower() in ('.nsp', '.xci') for f in files)
+
+
+DIRECT_DIR = 'direct [{tid}]'   # under games/<name>/: the [title ID] tells the builder which game the folder is
+
+
 def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=None, try_updates=False):
     """One run of the PC builder (peanuts/scripts/peanuts_build.py) in the build container, its pack into out (a folder of the data folder's
     work/<title ID>-work). NSP files are imported into a .nup under the data folder's games/<name>/ first; the game folders are mounted read only.
@@ -94,6 +107,9 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     inputs = _inputs(game, settings, log, try_updates)
     if not inputs:
         raise PrepareError(f'{game.name}: no game files')
+    direct = direct_wanted(game, settings, try_updates)
+    if direct:
+        log(f'{game.name}: played from its NSP / XCI files where they are, no .nup copy (they must stay where they are)')
     podman, img = hostmod.ensure_image(log)
     mounts, mapped = [], []
     roots = {}
@@ -101,7 +117,7 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     work.mkdir(parents=True, exist_ok=True)
     for p in inputs:
         p = Path(p).resolve()
-        if dirs.root.resolve() in p.parents:
+        if dirs.root.resolve() in p.parents and not direct:
             mapped.append('/data/' + str(p.relative_to(dirs.root.resolve())))
             continue
         if p.suffix.lower() == '.nup':
@@ -112,7 +128,8 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
             continue
         parent = p.parent
         if parent not in roots:
-            roots[parent] = f'/in/{len(roots)}'
+            # a direct game's manifest names its files by the paths the build sees, which the host reads later: the same paths in the container
+            roots[parent] = str(parent) if direct else f'/in/{len(roots)}'
             mounts += ['-v', f'{parent}:{roots[parent]}:ro']
         mapped.append(f'{roots[parent]}/{p.name}')
     name = folder_name(game.name) or tid
@@ -121,6 +138,17 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     args = ' '.join(q(a) for a in mapped)
     cout = '/data/' + str(Path(out).relative_to(dirs.root))
     script = 'set -e; git config --global --add safe.directory /src; '
+    if direct:
+        # ExeFS and nsp-direct.tsv into games/<name>/direct [<title ID>] (nximport_cli exefs), then the builder packs that folder as a dump, reading the RomFS
+        # out of the files through libnximport (dm/peanuts/nsp_romfs.py). A file the extract refuses (compressed content inside, a personalized ticket)
+        # gets the .nup import instead
+        b = '/src/peanuts/.build/nximport'
+        dd = q(f'/data/games/{name}/{DIRECT_DIR.format(tid=tid.upper())}')
+        script += (f'cmake -S /src/dm/peanuts/import -B {b} -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build {b} --target nximport_cli nximport >/dev/null; '
+                   f'export DM_NXIMPORT_LIB={b}/libnximport.so DM_NX_KEYS=/data/keys/prod.keys; '
+                   f'if {b}/nximport_cli --keys /data/keys/prod.keys exefs {dd} {tid.lower()} {args}; then set -- {dd}; '
+                   f'else echo "[RED] these files cannot be read where they are: importing them into a .nup instead"; set -- {args}; fi; ')
+        args = '"$@"'
     if ue_own_decoder(tid):
         # a game with Oodle archives the builder has no checked decoder for: the open-source Oodle worker it uses for its PC_DECODE games, built once into the
         # checkout's peanuts/.build (where the builder keeps it), is given to it, so it decodes the archives here; pack_android.py still takes the
@@ -298,6 +326,17 @@ def ue_own_decoder(tid):
     return tid.upper() in _builder_table('PC_REFUSE') or ('/ue_shaders/' in text and tid.upper() not in _builder_table('PC_DECODE'))
 
 
+def guest_vulkan(tid):
+    """Whether the game draws with its own Vulkan (game.tsv guest_vulkan, Hades II): the Android host hands it the device's Vulkan (dm/gfx/vk_android/vka_guest.c),
+    which the Linux host does not have yet, so such a game cannot run here"""
+    from .paths import REPO
+    f = REPO / 'dm/games' / tid.upper() / 'game.tsv'
+    try:
+        return any(line.split('\t', 1)[0] == 'guest_vulkan' for line in f.read_text(encoding='utf-8', errors='replace').splitlines())
+    except OSError:
+        return False
+
+
 def pc_buildable(tid):
     """Whether this device can make the game's pack: every game with a profile (shader_map.tsv). Games with Oodle archives the builder has no checked
     decoder for get the Oodle worker (ue_own_decoder); a game that compiles shaders at run time is booted to capture them (capture_glslc)"""
@@ -320,6 +359,8 @@ def prepare(game, settings, dirs, lepton, log=print, source='auto', companion=Tr
 
 def _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_updates=False):
     tid = game.title_id
+    if guest_vulkan(tid):
+        raise PrepareError(f'{game.name} draws with its own Vulkan, which the Linux host cannot run yet (it plays on Android only for now)')
     if source == 'lepton' or (source == 'auto' and not pc_buildable(tid)):
         if source == 'auto':
             log(f'{game.name}: its shaders need a step on the device, so this device cannot build its pack yet; copying the one from Lepton')

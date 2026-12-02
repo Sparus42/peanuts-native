@@ -59,6 +59,7 @@ class Game:
         self.pack = None         # packmod.Pack in use
         self.pack_source = None  # 'own' | 'lepton'
         self.lepton_pack = None  # a Lepton pack that can be copied
+        self.direct = None       # the folder of a game played from its NSP / XCI files where they are (pack.DIRECT), when Prepare made one
         self.icon = None         # bytes or a Path
         self.state = None
         self.note = ''
@@ -91,6 +92,8 @@ class Game:
         if chosen and Path(chosen).exists():
             return Path(chosen)
         nups = self.nups
+        if self.direct is not None and (not nups or (self.pack is not None and self.pack.romfs.startswith(packmod.DIRECT))):
+            return self.direct
         if not nups:
             return None
         if self.pack is not None:
@@ -131,6 +134,11 @@ def walk(roots, depth=2):
                     stack.append((e, lvl + 1))
 
 
+def direct_folders(dirs):
+    root = Path(dirs.games)
+    return sorted(f.parent for f in root.glob('*/*/' + packmod.DIRECT)) if root.is_dir() else []
+
+
 def scan(settings, dirs, lepton=None):
     """{base title ID: Game}"""
     games = {}
@@ -141,6 +149,13 @@ def scan(settings, dirs, lepton=None):
             continue
         tid = info.base_title_id
         games.setdefault(tid, Game(tid)).files.append(info)
+    for d in direct_folders(dirs):   # Prepare's direct games (games/<name>/direct [<title ID>]), shown even when their files are gone, so the note says which
+        try:
+            tid = packmod.Direct(d).title_id
+        except (packmod.PackError, OSError):
+            continue
+        if tid:
+            games.setdefault(tid, Game(tid)).direct = d
     if lepton is not None:   # games with a Lepton pack but no file found yet still show, so the folder can be fixed
         for p in lepton.packs():
             games.setdefault(p.name.upper(), Game(p.name.upper()))
@@ -169,9 +184,15 @@ def evaluate(g, settings, dirs, lepton, chain=None):
         g.state, g.note = NO_PROFILE, 'This checkout has no profile for this game (dm/games/' + g.title_id + ')'
         return g
     gf = g.game_file(settings.game(g.title_id).get('game'))
+    if gf is not None and packmod.is_direct(gf) and packmod.Direct(gf).missing():
+        gone = Path(packmod.Direct(gf).missing()[0])
+        g.state, g.note = NO_FILE, f'{gone.name} is gone from {gone.parent}: put it back, or Prepare the game again'
+        return g
     if gf is None:
         if g.files:
-            g.state, g.note = NEEDS_NUP, 'Only NSP files: Prepare imports them into a .nup first'
+            from .prepare import direct_wanted
+            g.state, g.note = NEEDS_NUP, ('Only NSP / XCI files: Prepare plays them where they are' if direct_wanted(g, settings) else
+                                          'Only NSP files: Prepare imports them into a .nup first')
         else:
             g.state, g.note = NO_FILE, 'No game file in the game folders'
         return g

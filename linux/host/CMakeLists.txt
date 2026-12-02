@@ -92,6 +92,7 @@ option(NX_VULKAN "The NVN → Vulkan replay (dm/gfx/vk_android); OFF: a null GPU
 file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c)
 if(NX_VULKAN)
   file(GLOB VKA_C CONFIGURE_DEPENDS ${GFX}/vk_android/*.c)
+  list(REMOVE_ITEM VKA_C ${GFX}/vk_android/vka_gl.c)   # EGL / GL ES over AHardwareBuffers (Android): hle_nvn.c's weak nvn_gl_* answer instead
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)   # the replay's draw path runs per draw, as on Android
   list(APPEND GFX_C ${VKA_C})   # Lossless Scaling frame generation (vk_android/lsfg, GPL) stays out for now: vka_framegen.c reports "not in this build"
 endif()

@@ -1,0 +1,107 @@
+"""Build kits (peanuts/docs/BUILD-KITS.md): a remote APK downloads each game's tables when it builds the game.
+
+The pure part runs on the JVM (android/app/src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java, with stand-ins for Context and BuildConfig): the manifest,
+a kit file, the cache, placing a kit and the pairs kept in the pack. The source checks say that build.gradle, the build, the packer and the build card keep to
+the design; skipped parts need a JDK."""
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+APP = REPO / 'android/app'
+BUILD = APP / 'src/main/java/dev/peanuts/build'
+
+STUBS = {
+    'android/content/Context.java': '''package android.content;
+import java.io.*;
+public class Context {
+    public static byte[] baked, bakedHistory;
+    public File files;
+    public File getFilesDir() { return files; }
+    public Context getAssets() { return this; }
+    public Context getApplicationContext() { return this; }
+    public InputStream open(String path) throws IOException {
+        if (path.equals("kits/manifest.tsv") && baked != null) return new ByteArrayInputStream(baked);
+        if (path.equals("kits/history.tsv") && bakedHistory != null) return new ByteArrayInputStream(bakedHistory);
+        throw new FileNotFoundException(path);
+    }
+}''',
+    'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
+public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; public static final boolean NX_MOD_KITS = true; }''',
+}
+
+
+def read(p):
+    return Path(p).read_text(encoding='utf-8')
+
+
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class KitsJvm(unittest.TestCase):
+    def test_kits(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for name, code in STUBS.items():
+                (d / 'src' / name).parent.mkdir(parents=True, exist_ok=True)
+                (d / 'src' / name).write_text(code)
+            src = [d / 'src' / n for n in STUBS] + [BUILD / n for n in ('Kits.java', 'ModKits.java', 'KitNotes.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java', 'ProfilePairs.java')]
+            src += [BUILD.parent / 'mods' / n for n in ('ModPort.java', 'PortInstall.java', 'ModStore.java', 'Bflan.java', 'Bflyt.java', 'Bntx.java', 'Msbt.java', 'Sarc.java')]
+            src.append(APP / 'src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java')
+            c = subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(d / 'classes')] + [str(s) for s in src], capture_output=True, text=True)
+            self.assertEqual(c.returncode, 0, c.stderr)
+            r = subprocess.run(['java', '-cp', str(d / 'classes'), 'dev.peanuts.build.KitsJvmTest'], capture_output=True, text=True, timeout=120, cwd=d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.strip(), 'ok')
+
+
+class Wiring(unittest.TestCase):
+    def test_gradle(self):
+        g = read(APP / 'build.gradle')
+        self.assertIn("def nxKits = providers.gradleProperty('nxKits').getOrElse('bundled')", g, 'every build bundles the tables unless it asks for remote: no APK ships before its kits are published')
+        self.assertIn('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', g, 'a remote tools.zip keeps game.tsv for PackCheck')
+        self.assertIn("include 'dm/games/*/patches.py'", g, 'and every patches.py: patch_nso.py loads them all')
+        self.assertIn("tasks.register('nxKits')", g)
+        self.assertIn("new File(baked, 'manifest.tsv').text = manifest", g, 'the manifest the remote APK carries')
+        self.assertIn("buildConfigField 'String', 'NX_KITS_KEY'", g, "a remote APK carries the releases' public key")
+        self.assertIn("-PnxKits=remote needs the releases' signing key", g, 'and is not built without it')
+        self.assertIn("|| rel.endsWith('.py') }", g, 'no code in a kit')
+
+    def test_nothing_before_the_player_allows_it(self):
+        a = read(BUILD / 'KitsAhead.java')
+        self.assertEqual(a.count('Kits.allowed(c)'), 3, 'the daily check, a check now and the check at the start wait for the yes')
+        self.assertIn('if (!allowed(c))', read(BUILD / 'Kits.java'))
+        lib = read(APP / 'src/main/java/dev/peanuts/ui/Library.java')
+        self.assertIn('"Allow downloads"', lib, 'the build card asks')
+        self.assertIn('Download build kits', read(APP / 'src/main/java/dev/peanuts/ui/KitsUi.java'), 'and Settings has the switch')
+
+    def test_build_gets_the_kit_first(self):
+        s = read(BUILD / 'BuildService.java')
+        self.assertLess(s.index('stepKit(r);'), s.index('File dump = stepImport(r);'), 'the kit before the import: a missing one stops in seconds')
+        self.assertIn('Kits.keep(this, r.titleId, pack)', s)
+        p = read(APP / 'src/ondevice/java/dev/nxnative/android/PackService.java')
+        self.assertIn('if (dev.peanuts.build.Kits.remote()) dev.peanuts.build.Kits.place(this, PackNative.repo(), j.titleId());', p)
+        for f in ('Prepare.java', 'RuntimeShaders.java'):
+            self.assertNotIn('getAssets().open("pack/tools.zip")', read(BUILD / f), f + ' reads the tables through Kits.tables')
+
+    def test_card_and_settings(self):
+        lib = read(APP / 'src/main/java/dev/peanuts/ui/Library.java')
+        self.assertIn('case BuildListener.NO_KIT:', lib)
+        self.assertIn('"Use a kit file…"', lib)
+        self.assertIn('if (KitImportUi.result(a, request, result, data)) return true;', read(APP / 'src/main/java/dev/peanuts/ui/LibrarySettings.java'))
+        self.assertIn('r("Build kits", "kit")', read(APP / 'src/main/java/dev/peanuts/ui/SettingsSections.java'))
+        self.assertIn('dev.peanuts.build.KitsAhead', read(APP / 'src/main/AndroidManifest.xml'))
+        k = read(BUILD / 'Kits.java')
+        self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/kits/";', k, 'only the app\'s own releases')
+        self.assertNotIn('import android.util', k, 'Kits runs on a plain JVM in this test')
+
+    def test_player_words(self):
+        """UI-RULES: no separator glyphs, no dashes, no emoji in what the kits code shows"""
+        for f in (BUILD / 'Kits.java', APP / 'src/main/java/dev/peanuts/ui/KitsUi.java', APP / 'src/main/java/dev/peanuts/ui/KitImportUi.java'):
+            for text in re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', read(f)):
+                self.assertNotRegex(text, '[·•–—]', f.name + ': ' + text)
+
+
+if __name__ == '__main__':
+    unittest.main()
