@@ -1,6 +1,6 @@
 # PEANUTS: the Linux (ARM) release. A tag linux-v<version> (linux-v0.1.0; linux-v0.2.0-rc1 is a prerelease), or a v<version> tag (the app's own
 # releases, should this port be merged upstream: the archive is added to that tag's release, made here when it does not exist yet) builds the generic nxhost, the game profiles and
-# nximport_cli on a GitHub-hosted arm64 runner, inside the same Fedora image the manager builds with on the device (linux/launcher/Containerfile), so
+# nximport_cli on a GitHub-hosted arm64 runner and packs them with the Linux part of the source tree, inside the same Fedora image the manager builds with on the device (linux/launcher/Containerfile), so
 # glibc, SDL3 and the FFmpeg headers match ArmadaOS; linux/release/build.sh makes the archive and SHA256SUMS, which become the release's files. Pull requests
 # that change the build and a manual run make the same archive as a workflow artifact only. linux/release/README.md has how to cut a release.
 name: linux-release
@@ -13,6 +13,7 @@ on:
       - linux/release/**
       - linux/launcher/Containerfile
       - linux/host/CMakeLists.txt
+      - linux/launcher/peanuts_linux/release.py
       - .github/workflows/linux-release.yml
   workflow_dispatch:
 
@@ -53,7 +54,8 @@ jobs:
       - name: Build the archive (linux/release/build.sh)
         run: |
           mkdir -p out
-          docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" peanuts-build bash /src/linux/release/build.sh /src /out '${{ steps.v.outputs.version }}'
+          rel=(); [[ "$GITHUB_REF" == refs/tags/* ]] && rel=("$GITHUB_REPOSITORY" "$GITHUB_REF_NAME")
+          docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" peanuts-build bash /src/linux/release/build.sh /src /out '${{ steps.v.outputs.version }}' "${rel[@]}"
           ls -l out; cat out/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}

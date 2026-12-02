@@ -230,10 +230,11 @@ class Backend(QObject):
     @Slot()
     def updatePeanuts(self):
         def fn(log):
-            relmod.update(self.settings, self.dirs, log=log)
+            changed = relmod.update(self.settings, self.dirs, log=log)
             self._version, self._available = relmod.describe(self.dirs), ''
             self.versionChanged.emit()
-            return self._after_sync(self._sync(log))
+            msg = self._after_sync(self._sync(log))
+            return 'Updated: close and start Peanuts Native again to use the new version. ' + msg if changed else msg
         self._start('Updating Peanuts', fn)
 
     @Slot()
