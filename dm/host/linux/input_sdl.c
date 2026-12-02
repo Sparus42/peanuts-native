@@ -19,6 +19,7 @@
 // The keyboard is one more pad (KEYBOARD_DEVICE): arrows for the D-pad, X / Z / S / A for A / B / X / Y as a Switch places them, Q / W for L / R, 1 / 2 for ZL / ZR, Enter for
 // Plus, Backspace for Minus; DM_KEYBOARD=0 leaves it out.
 #include "../dm.h"
+#include "../hle.h"
 #include "../android/input_android.h"
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -30,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "sdl_hooks.h"   // front_linux_input_start, front_linux_on_sdl_event: the strong definitions of the front end's weak hooks
@@ -172,6 +174,27 @@ static int deck_hidraw(char *path, size_t n) {   // the first hidraw whose HID_I
     closedir(d);
     return found;
 }
+// The handheld held as a handheld, shown to a game as a controller held flat. In console mode player 1 is a full-key (Pro) controller, and games read a Pro Controller as held
+// level: left / right is a turn about its own z. The Thor is held upright like a handheld, so a left / right turn is mostly about its y and a game saw about half of it. The
+// frame is turned about x by the tilt of the measured gravity (smoothed over LEVEL_TAU_S), so the controller the game sees always lies flat: a turn about x (up / down) is the
+// same, and the turn about the world's vertical lands on z. Not in handheld mode, where the Thor is the console and its own frame is the console's; not with DM_MOTION_AXES
+// (the axes set by hand); DM_MOTION_LEVEL=0 leaves it off
+#define LEVEL_TAU_S 1.5f
+typedef struct { float y, z; int on; } level_state;
+static void level_apply(level_state *l, float acc[3], float gyro[3], float dt) {
+    if (!l->on) { l->y = acc[1]; l->z = acc[2]; l->on = 1; }
+    else { float k = dt > 0 ? fminf(1.f, dt / LEVEL_TAU_S) : 0; l->y += k * (acc[1] - l->y); l->z += k * (acc[2] - l->z); }
+    float n = sqrtf(l->y * l->y + l->z * l->z); if (n < 1.f) return;   // gravity along x (on its side): no tilt to take off
+    float c = l->z / n, s = l->y / n;   // the rotation about x that takes the smoothed up direction (0, y, z) to (0, 0, n)
+    float ay = acc[1] * c - acc[2] * s, az = acc[1] * s + acc[2] * c; acc[1] = ay; acc[2] = az;
+    float gy = gyro[1] * c - gyro[2] * s, gz = gyro[1] * s + gyro[2] * c; gyro[1] = gy; gyro[2] = gz;
+}
+static int level_wanted(void) {
+    const char *e = getenv("DM_MOTION_LEVEL"); if (e && !atoi(e)) return 0;
+    e = getenv("DM_MOTION_AXES"); if (e && *e) return 0;
+    return dm_opmode() != 0;
+}
+
 static void *deck_imu_thread(void *arg) {
     (void)arg; plat_thread_set_name("dm deck imu");
     const char *e = getenv("DM_DECK_IMU"); char path[64]; int logged_none = 0;
@@ -183,7 +206,7 @@ static void *deck_imu_thread(void *arg) {
             sleep(2); continue;
         }
         LOG("input: the handheld's gyroscope and accelerometer from %s (InputPlumber's Steam Deck–format device)", path); logged_none = 0;
-        uint8_t r[64]; ssize_t n; int first = 0;
+        uint8_t r[64]; ssize_t n; int first = 0; level_state lv = {0}; uint64_t last_ns = 0; int lv_mode = -1;
         while ((n = read(fd, r, sizeof r)) > 0) {
             if (n < 36 || r[0] != 1 || r[2] != 9) continue;   // the Deck state report only
             int dev = atomic_load(&g_builtin); if (dev < 0) continue;
@@ -192,6 +215,11 @@ static void *deck_imu_thread(void *arg) {
                 int16_t a = (int16_t)(r[24 + 2 * i] | r[25 + 2 * i] << 8), w = (int16_t)(r[30 + 2 * i] | r[31 + 2 * i] << 8);
                 acc[i] = a / 16384.f * 9.80665f; gyro[i] = w / 32768.f * 2000.f * 3.14159265f / 180.f;
             }
+            struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); uint64_t now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+            int lw = level_wanted();   // the mode can change while the game runs (the in-game panel's Console mode)
+            if (lw != lv_mode) { lv_mode = lw; lv.on = 0; LOG("input: the handheld's IMU %s", lw ? "as a controller held flat (console mode: its tilt taken off)" : "in its own frame"); }
+            if (lw) level_apply(&lv, acc, gyro, last_ns ? (float)((double)(now - last_ns) / 1e9) : 0);
+            last_ns = now;
             if (!first++) LOG("input: the handheld's IMU drives SDL gamepad %d (player %d)", dev, nxhost_input_device_player(dev) + 1);
             if (!nxhost_input_motion(dev, acc, gyro)) { close(fd); LOG("input: motion is off (DM_MOTION=0): the handheld's IMU is not read"); return NULL; }
         }
