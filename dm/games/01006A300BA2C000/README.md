@@ -18,7 +18,7 @@ Times on the AYN Thor in the build container: import 22 s, survey 26 s, provisio
 
 | Setting | Why it is a guess |
 |---|---|
-| 5 GB block: `mem_reserve 0x140000000`, `mem_alias 0x118000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x10000000` | `profile_guess.py`'s rule for a game with a system resource that sets a heap. The heap check that would size it does not run on Linux |
+| 5 GB block: `mem_reserve 0x140000000`, `mem_alias 0x50000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x10000000` | `profile_guess.py`'s rule for a game with a system resource that sets a heap. The survey's 128 MB heap region failed on the Thor (`SetHeapSize OOM: req 0x18000000 > cap 0x8000000` on the base game, `req 0xc9400000` with update v196608, then a crash in `sdk` at `nninitStartup`); the heap region is now 3.25 GB by `heap_signals`' rule. The 1.25 GB alias region beside it is not measured |
 | `modules main subsdk0 subsdk1 sdk` | the rule (every module `main` imports from) |
 | `zip_store`, `romfs_marker` | the rule (`data.rom` is the only large file) |
 | no `pad_layout` | a visual novel; the iPhone's default layout is enough |

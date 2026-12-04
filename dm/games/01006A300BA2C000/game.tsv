@@ -26,8 +26,11 @@ zip_store	.rom:.metallib
 
 # ---- Memory ----
 # the NPDM declares 256 MB of system resource (virtual address memory) and main sets a heap: a 5 GB block with a large alias region; the heap check sizes the heap region from the heap the game asks for
+# the game asked for a 3.14 GB heap with update v196608 (0.38 GB on the base game): a 3.250 GB heap region (profile_guess.py heap_signals on a Linux run's log on the Thor:
+# SetHeapSize OOM: req 0xc9400000 > cap 0x8000000 with the starting split, then a fault in sdk at nninitStartup; the base game's req 0x18000000). Same fix as 01005A20190A6000's.
+# PROVISIONAL: the alias region left beside it (1.25 GB) is not measured yet
 mem_reserve	0x140000000
-mem_alias	0x118000000
+mem_alias	0x50000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 256 MB of system resource
