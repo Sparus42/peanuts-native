@@ -58,6 +58,12 @@ def game_language(game, settings, gf):
     return lang.choose(choice, lang.system_tag(), flags)
 
 
+def console_mode(game, settings):
+    """The game's or every game's "mode" setting: 'handheld' (the default: the Thor is one, and docked turns off the touchscreen) or 'docked'"""
+    m = settings.game(game.title_id).get('mode') or settings.get('mode')
+    return 'docked' if m == 'docked' else 'handheld'
+
+
 def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
     """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made.
     The pack is the game's build with mods while code mods are on (library.Game.play_pack), and the romfs of its mods that are on lie over the game's"""
@@ -91,6 +97,7 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
     lang = game_language(game, settings, gf)
     if lang:
         env['DM_LANG'] = lang
+    env['DM_OPMODE'] = '1' if console_mode(game, settings) == 'docked' else '0'   # never from the screen's size: the host scales to the screen instead (front_linux.c)
     env['PN_COMPANION_DIR'] = str(dirs.companions)   # where companion.install puts them (the host's default is only right for the default data folder)
     env.update(hostmod.profile_files(host_dir, game.title_id))
     if (p.dir / 'profile.bin').is_file():   # a build with mods that adds a module, or has memory numbers of its own, has its own profile (pack_android.py)
