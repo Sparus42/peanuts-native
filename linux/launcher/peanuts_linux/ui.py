@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, setup as setupmod, steam
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, run, setup as setupmod, steam
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -165,6 +165,7 @@ class Backend(QObject):
             self.icons.data[tid] = g.icon
             d = g.to_json()
             d['steam'] = bool(self.settings.game(tid).get('steam', True))
+            d['mode'] = run.console_mode(g, self.settings)
             d['action'] = self._action(g)
             d['unknown_update'] = (f'v{u[-1]}' if (u := prepare.unknown_updates(g)) and prepare.pc_buildable(tid) else '')
             d['icon'] = f'image://icon/{tid}?{int(time.time())}'
@@ -366,6 +367,13 @@ class Backend(QObject):
         self.settings.game(tid)['steam'] = bool(on)
         self.settings.save()
         self._start('Updating Steam', lambda log: self._after_sync(self._sync(log)))
+
+    @Slot(str, str)
+    def setMode(self, tid, mode):
+        self.settings.game(tid)['mode'] = 'docked' if mode == 'docked' else 'handheld'
+        self.settings.save()
+        self._games = [dict(d, mode=self.settings.game(tid)['mode']) if d.get('title_id') == tid else d for d in self._games]
+        self.gamesChanged.emit()
 
     @Slot()
     def syncSteam(self):

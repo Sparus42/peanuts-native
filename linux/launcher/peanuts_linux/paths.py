@@ -66,7 +66,8 @@ DEFAULTS = {
     'nup_beside_nsp': False,        # .nup files made from NSP files: beside them, or under the data folder's games/
     'steam_user': '',               # empty: the Steam user with the newest localconfig.vdf
     'nickname': '',                 # the console user's name games see (DM_NICK); empty: the Steam user's name, else the host's default (Player)
-    'games': {},                    # title ID -> {'steam': bool, 'env': [KEY=VALUE, ...], 'game': path of the chosen .nup / dump}
+    'mode': 'handheld',             # the operation mode games start in (DM_OPMODE): 'handheld' or 'docked'; a game's own 'mode' wins
+    'games': {},                    # title ID -> {'steam': bool, 'mode': 'handheld' | 'docked', 'env': [KEY=VALUE, ...], 'game': path of the chosen .nup / dump}
 }
 
 

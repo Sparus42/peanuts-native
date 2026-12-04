@@ -414,16 +414,19 @@ ApplicationWindow {
                                   KeyNavigation.up: bMain; KeyNavigation.down: bSteam }
                         PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible
                                   onActivated: { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
-                                  KeyNavigation.up: bTry.visible ? bTry : (bMain.visible ? bMain : null); KeyNavigation.down: bMods.visible ? bMods : bComp.visible ? bComp : bLog }
+                                  KeyNavigation.up: bTry.visible ? bTry : (bMain.visible ? bMain : null); KeyNavigation.down: bMode }
+                        PButton { id: bMode; text: live.mode === "docked" ? "Mode: Docked (no touchscreen)" : "Mode: Handheld"
+                                  onActivated: backend.setMode(live.title_id, live.mode === "docked" ? "handheld" : "docked")
+                                  KeyNavigation.up: bSteam; KeyNavigation.down: bMods.visible ? bMods : bComp.visible ? bComp : bLog }
                         PButton { id: bMods; visible: live.profile
                                   text: "Mods" + (live.mods ? " (" + live.mods_on + " of " + live.mods + " on)" : "")
                                   onActivated: stack.push(modsPage, { game: live })
-                                  KeyNavigation.up: bSteam; KeyNavigation.down: bComp.visible ? bComp : bLog }
+                                  KeyNavigation.up: bMode; KeyNavigation.down: bComp.visible ? bComp : bLog }
                         PButton { id: bComp; text: "Install or update the companion"; visible: live.state === "ready" || live.state === "needs-mod-build"
                                   onActivated: { backend.updateCompanion(live.title_id); stack.push(taskPage) }
-                                  KeyNavigation.up: bMods.visible ? bMods : bSteam; KeyNavigation.down: bLog }
+                                  KeyNavigation.up: bMods.visible ? bMods : bMode; KeyNavigation.down: bLog }
                         PButton { id: bLog; text: "Last log"; onActivated: stack.push(logPage, { title: live.name, body: backend.lastLog(live.title_id) })
-                                  KeyNavigation.up: bComp.visible ? bComp : bMods.visible ? bMods : bSteam; KeyNavigation.down: bBack }
+                                  KeyNavigation.up: bComp.visible ? bComp : bMods.visible ? bMods : bMode; KeyNavigation.down: bBack }
                         PButton { id: bBack; text: "Back"; onActivated: stack.pop(); KeyNavigation.up: bLog }
                     }
                     Item { Layout.fillHeight: true }

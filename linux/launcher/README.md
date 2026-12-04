@@ -107,7 +107,9 @@ As the Android launcher's `GameActivity`: `DM_ROMFS` (the game's `.nup` with the
 `DM_PROFILE_PROGRAMS` for the generic host, and `DM_NICK`, the user name games see: `nickname` in `settings.json`, else the Steam user's name (from
 Steam's `config/loginusers.vdf`), at most 32 bytes. `DM_LANG`, the game's language: `language` in `settings.json` (a console code such as `fr` or `en-GB`, for every game or under a
 game's title ID), else the system's (`LC_ALL`, `LC_MESSAGES`, `LANG`), fitted to the languages the game has (its NACP) as the console does; nothing when neither
-is a console language and the game's languages are not known (the host's default, English (US)). A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
+is a console language and the game's languages are not known (the host's default, English (US)). `DM_OPMODE`, the operation mode: `mode` in
+`settings.json` (`handheld`, the default, or `docked`; for every game or under a game's title ID; a game's page in the manager toggles its own), never the screen's size
+(the host scales to the screen instead: [linux/README.md](../README.md)). A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
 
 When Lepton is used (Setup), the first start of a game copies its save from Lepton when Lepton has one; Lepton's own folder is never written to, and a save the
 manager already has is never replaced. `PN_COMPANION_DIR` is the data folder's `companions/`.

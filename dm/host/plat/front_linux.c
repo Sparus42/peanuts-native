@@ -52,21 +52,27 @@ static nxhost_window g_nxw = {.surface = nxw_surface, .size = nxw_size};
 #endif
 
 // The game draws at the size the screen it is given has (Steam's Game resolution in Game Mode: gamescope gives the game an X screen of that size and scales it
-// to the panel). A Switch game draws for its operation mode, not for the window: docked 1920x1080, handheld 1280x720, so a smaller screen alone only scaled the
-// same work down at the end. Here, before the game starts: a screen 720 pixels high or less starts the game in handheld mode (the game's own 720p), one 540
-// or less also scales its render targets by 0.75 (vka_resscale.inc: about 540p). A DM_OPMODE line of the player's keeps the mode (and no scale is added), a
-// DM_RES_SCALE line keeps the scale. DM_FOLLOW_SCREEN=0 turns this off
+// to the panel). A Switch game draws for its operation mode, not for the window: docked 1920x1080, handheld 1280x720, so a screen of another size alone only scaled
+// the same work at the end. The operation mode is the player's choice (DM_OPMODE: the launcher's Mode, handheld unless the player picks docked) and never follows
+// the screen: docked turns off the touchscreen in games (hle_hid.c touch_read, and many games' own touch controls), so a larger screen must not make a game docked.
+// Here, before the game starts, the screen sets the size instead: the game's render targets are scaled (DM_RES_SCALE, vka_resscale.inc) by the step nearest the
+// screen's height over the mode's own (handheld at 1080p: x1.5; docked at 540p: x0.5). Without DM_OPMODE the mode is the profile's, which is not loaded yet, so
+// nothing is scaled. A DM_RES_SCALE line of the player's keeps its scale; DM_FOLLOW_SCREEN=0 turns this off
 static void follow_screen_size(int w, int h) {
     const char *f = getenv("DM_FOLLOW_SCREEN");
     if ((f && *f && !atoi(f)) || w <= 0 || h <= 0) return;
     int s = h < w ? h : w;   // the short side: a screen turned to portrait counts the same
-    if (s > 720) { LOG("front end: screen %dx%d: the game's own operation mode and size", w, h); return; }
     const char *om = getenv("DM_OPMODE"), *rs = getenv("DM_RES_SCALE");
-    if (om && *om) { LOG("front end: screen %dx%d, DM_OPMODE=%s set: the operation mode is not changed", w, h, om); return; }
-    setenv("DM_OPMODE", "0", 1);
-    if (s <= 540 && !(rs && *rs)) setenv("DM_RES_SCALE", "0.75", 1);
-    LOG("front end: screen %dx%d (Steam's Game resolution): handheld mode%s (DM_FOLLOW_SCREEN=0 keeps the game's own)", w, h,
-        s <= 540 && !(rs && *rs) ? ", render targets x0.75" : "");
+    if (rs && *rs) { LOG("front end: screen %dx%d, DM_RES_SCALE=%s set: the scale is not changed", w, h, rs); return; }
+    if (!om || !*om) { LOG("front end: screen %dx%d, no DM_OPMODE: the profile's operation mode, at its own size", w, h); return; }
+    int mode_h = atoi(om) ? 1080 : 720;
+    static const char *const names[] = {"0.5", "0.75", "1", "1.25", "1.5", "2"};
+    static const int quarters[] = {2, 3, 4, 5, 6, 8};
+    int best = 2;
+    for (int i = 0; i < 6; i++) if (abs(quarters[i] * mode_h - 4 * s) < abs(quarters[best] * mode_h - 4 * s)) best = i;
+    if (quarters[best] != 4) setenv("DM_RES_SCALE", names[best], 1);
+    LOG("front end: screen %dx%d (Steam's Game resolution), %s mode (%dp): render targets x%s (DM_FOLLOW_SCREEN=0 keeps the game's own size)", w, h,
+        atoi(om) ? "docked" : "handheld", mode_h, names[best]);
 }
 
 // SDL video and the window, on the main thread. 0: no window (the host goes on headless)
