@@ -5076,10 +5076,11 @@ def profile_files(files, main_v, version=None):
     # PEANUTS begin: resolve the active version's paths without treating a missing required shader as optional.
     other_versions = versions - {version} if version else set()
     optional = optional_in_other_versions(other_versions)
-    required_sources = {}
+    required_sources, rows = {}, 0
     with open(m, encoding='utf-8') as f:
         for ln in f:
             c = ln.rstrip('\n').split('\t')
+            rows += len(c) > 4 and c[0].endswith('.bin')
             if len(c) > 4 and c[0].endswith('.bin') and c[4].startswith('/') and not c[4].startswith(NOT_ROMFS):
                 required_sources[c[4]] = required_sources.get(c[4], False) or c[3] not in optional
     rels, want = {r for _, r in files}, set()
@@ -5100,8 +5101,10 @@ def profile_files(files, main_v, version=None):
     fl = GAME.table('shader_files.tsv')
     if os.path.isfile(fl):
         with open(fl, encoding='utf-8') as f: want |= {r for ln in f if not ln.startswith('#') and (r := source_for_version('/' + ln.rstrip('\n'), version)[1:]) in rels}   # PEANUTS: the full split's file list uses the map's version prefixes
-    if not want:   # PEANUTS: a provisional profile's empty map takes the full scan
+    if not want and not (rows and os.path.isfile(fl)):   # PEANUTS: a provisional profile's empty map takes the full scan
         return None, 'the profile\'s shader_map.tsv names no shaders (a provisional profile: the full scan finds them)'
+    # PEANUTS: a map whose every row is main's, with a full split's shader_files.tsv beside it that lists no file: no RomFS file holds a shader (Umineko's one 10 GB data.rom,
+    # which the full scan would read whole), so none is scanned; the comparison with the profile's tables still decides
     return want, None
 
 def profile_differs(t, pairsout, psopairsout, version=None):
