@@ -336,6 +336,16 @@ class Targeted(unittest.TestCase):
         with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
             self.assertEqual(ss.profile_files([('archive', 'CPKs/ClientCommon.cpk')], [str(self.main)]), ({'CPKs/ClientCommon.cpk'}, None))
 
+    def test_a_map_of_mains_shaders_only_scans_no_romfs_file(self):   # PEANUTS: Umineko's 60 shaders are all main's; its one 10 GB data.rom holds none
+        (self.prof / 'shader_map.tsv').write_text('ps_main.bin\t0\tpixel\t0000000000001234\tmain#GLSLC@0x1dcbb0\n')
+        files = [(str(self.rom / 'Shader/a.bnsh'), 'Shader/a.bnsh')]
+        with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
+            self.assertEqual(ss.profile_files(files, [str(self.main)])[0], None)   # no full split's file list: the full scan
+            (self.prof / 'shader_files.tsv').write_text('# kind: evidence  the RomFS files the split found shaders in\n')
+            self.assertEqual(ss.profile_files(files, [str(self.main)]), (set(), None))
+            (self.prof / 'shader_map.tsv').write_text('# no rows\n')   # a provisional profile's empty map still takes the full scan
+            self.assertEqual(ss.profile_files(files, [str(self.main)])[0], None)
+
     def test_the_full_zip_probe_prints_progress(self):   # the full scan's probe of every file counts them for the phone's card ('progress: <done>/<total>')
         files = [(str(self.rom / 'Shader/a.bnsh'), f'f{i}') for i in range(1000)]
         clock = iter(range(10 ** 6))   # PEANUTS(upstream-candidate): range already starts at zero.
