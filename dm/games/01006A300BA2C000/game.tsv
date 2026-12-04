@@ -1,4 +1,4 @@
-# Provisional game profile of Umineko no Naku Koro ni Saku ~Nekobako to Musou no Koukyoukyoku~ (Switch, Japanese release, base game v0), SDK 9.3.1, NVN, its own engine.
+# Provisional game profile of Umineko no Naku Koro ni Saku ~Nekobako to Musou no Koukyoukyoku~ (Switch, Japanese release, update v196608 over the base game), SDK 9.3.1, NVN, its own engine.
 # Written on Linux from a survey of the game files with dm/games/profile_guess.py; the game has not been booted with it. The memory keys are the survey's guess
 # (the heap check does not run on Linux). README.md beside this file.
 # Format: see dm/games/README.md
@@ -13,14 +13,15 @@ ipa	UminekoSaku.ipa
 app_category	public.app-category.games
 
 # ---- Versions ----
-# the display version was not read (the import keeps no control data)
-build	v0	?	main=d350c2bbf87cf0d3094a999851be2099	subsdk0=5a7ada8dd7447c10aa244944f64d0aff	subsdk1=a4b620d9c140a4ac6e010251afd5cb11	sdk=ad3fdfbd62a5f4b082d385ffe420d440
-package	v0
-shader_versions	v0
+# The update replaces the ExeFS: a new main (the base game's is d350c2bbf87cf0d3094a999851be2099), subsdk0 and sdk the base game's, and no subsdk1 (the base game's subsdk1 is
+# a4b620d9c140a4ac6e010251afd5cb11). Its 60 shaders are the base game's, at other offsets in main. The display version was not read (the import keeps no control data)
+build	v196608	?	main=7616f8963daccd70e20ff3904e13367f	subsdk0=5a7ada8dd7447c10aa244944f64d0aff	sdk=ad3fdfbd62a5f4b082d385ffe420d440
+package	v196608
+shader_versions	v196608
 
 # ---- Files ----
-# every module main imports from
-modules	main subsdk0 subsdk1 sdk
+# every module main imports from; the update has no subsdk1
+modules	main subsdk0 sdk
 romfs_marker	data.rom
 zip_store	.rom:.metallib
 
@@ -36,6 +37,6 @@ app_pool	0xCD500000
 # the NPDM declares 256 MB of system resource
 sys_resource	0x10000000
 
-# ---- Shader split (shader_split.py: 60 GLSLC outputs embedded in main; the RomFS's data.rom is a ROM2 archive the split has no reader for) ----
+# ---- Shader split (shader_split.py: 60 GLSLC outputs embedded in main; the RomFS's data.rom and the update's patch.rom are ROM2 archives the split has no reader for) ----
 shader_groups	/=romfs
 shader_note	Umineko no Naku Koro ni Saku shaders (provisional profile)
