@@ -71,6 +71,8 @@ ApplicationWindow {
                         id: actions
                         spacing: theme.pad / 2
                         KeyNavigation.down: grid
+                        // B on the other buttons goes to Quit, as it does from the grid
+                        Keys.onEscapePressed: bQuit.forceActiveFocus()
                         PButton { id: bSetup; text: "Setup"; onActivated: stack.push(setupPage)
                                   KeyNavigation.right: bUpdate; KeyNavigation.down: grid }
                         PButton { id: bUpdate; text: "Update Peanuts"; onActivated: { backend.updatePeanuts(); stack.push(taskPage) }
