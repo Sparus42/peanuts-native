@@ -2,6 +2,7 @@
 wide capsule, the hero and the icon, in config/grid named after the shortcut's app id. Drawn with Qt (PySide6, which ArmadaOS ships) when it is there;
 without it only the icon is written, and Steam shows its own placeholder capsules. A file already there (artwork the player chose in Steam, which Steam
 keeps under the same names, or one made before) is never replaced."""
+import json
 import os
 from pathlib import Path
 
@@ -91,8 +92,40 @@ def make(grid, appid, name, icon):
     return out
 
 
+ACCENT, INK = '#f2b134', '#121417'
+LOGO_POSITION = {'nVersion': 1, 'logoPosition': {'pinnedPosition': 'CenterCenter', 'nWidthPct': 85, 'nHeightPct': 45}}
+
+
+def _manager_image(QtCore, QtGui, kind, w, h, old_hero=False):
+    """One of the manager's pictures: the capsules and the icon carry its name; the hero is only the background, since Steam lays the logo (the name,
+    on a clear background) over it. old_hero: the hero as it was before, with the name drawn in, to know it when replacing it"""
+    logo = kind == 'logo'
+    canvas = QtGui.QImage(w, h, QtGui.QImage.Format_ARGB32 if logo else QtGui.QImage.Format_RGB32)
+    canvas.fill(QtGui.QColor(0, 0, 0, 0) if logo else QtGui.QColor(ACCENT))
+    if kind == 'hero' and not old_hero:
+        return canvas
+    p = QtGui.QPainter(canvas)
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+    f = p.font()
+    f.setBold(True)
+    f.setPixelSize(int(h * 0.8) if logo else int(min(w / (5.5 if kind == 'portrait' else 9), h / 2.2)))
+    p.setFont(f)
+    p.setPen(QtGui.QColor(INK))
+    p.drawText(QtCore.QRect(0, 0, w, h), QtCore.Qt.AlignCenter, 'Peanuts\nNative' if kind == 'portrait' else 'P' if kind == 'icon' else 'Peanuts Native')
+    p.end()
+    return canvas
+
+
+def _is_old_hero(QtCore, QtGui, path, w, h):
+    """True when the hero is the one an earlier manager made, with the name drawn in (Steam now shows the logo over it)"""
+    img = QtGui.QImage(str(path))
+    return not img.isNull() and img.size() == QtCore.QSize(w, h) and \
+        img.convertToFormat(QtGui.QImage.Format_RGB32) == _manager_image(QtCore, QtGui, 'hero', w, h, old_hero=True)
+
+
 def make_manager(grid, appid):
-    """Artwork for the manager's own entry: its name on the accent colour (Qt only; nothing without it)"""
+    """Artwork for the manager's own entry, on the accent colour: its name on the capsules and the icon, and as the logo Steam shows over the plain hero
+    (Qt only; nothing without it). Returns {kind: path}: the icon, and the pictures written now"""
     qt = _qt()
     if qt is None:
         return {}
@@ -100,23 +133,24 @@ def make_manager(grid, appid):
     grid = Path(grid)
     grid.mkdir(parents=True, exist_ok=True)
     out = {}
-    for kind, (suffix, w, h) in list(SIZES.items()) + [('icon', ('_icon.png', 256, 256))]:
+    # the logo is only as tall as the name, and so Steam scales the name and not empty space, and big enough that it is not scaled up
+    f = QtGui.QFont()
+    f.setBold(True)
+    f.setPixelSize(int(320 * 0.8))
+    logo_w = QtGui.QFontMetrics(f).horizontalAdvance('Peanuts Native') + 80
+    kinds = list(SIZES.items()) + [('logo', ('_logo.png', logo_w, 320)), ('icon', ('_icon.png', 256, 256))]
+    for kind, (suffix, w, h) in kinds:
         if (have := existing(grid, appid, suffix)) is not None:
             if kind == 'icon':
                 out['icon'] = have
-            continue
-        canvas = QtGui.QImage(w, h, QtGui.QImage.Format_RGB32)
-        canvas.fill(QtGui.QColor('#f2b134'))
-        p = QtGui.QPainter(canvas)
-        p.setRenderHint(QtGui.QPainter.TextAntialiasing)
-        f = p.font()
-        f.setBold(True)
-        f.setPixelSize(int(min(w / (5.5 if kind == 'portrait' else 9), h / 2.2)))
-        p.setFont(f)
-        p.setPen(QtGui.QColor('#121417'))
-        p.drawText(QtCore.QRect(0, 0, w, h), QtCore.Qt.AlignCenter, 'Peanuts\nNative' if kind == 'portrait' else 'Peanuts Native' if kind != 'icon' else 'P')
-        p.end()
+            if kind != 'hero' or not _is_old_hero(QtCore, QtGui, have, w, h):
+                continue
         path = grid / f'{appid}{suffix}'
-        canvas.save(str(path))
+        _manager_image(QtCore, QtGui, kind, w, h).save(str(path))
         out[kind] = path
+    # where Steam puts the logo on the hero (the file Steam writes when the player moves it): centred and as big as the name was in the old hero
+    pos = grid / f'{appid}.json'
+    if not pos.is_file():
+        pos.write_text(json.dumps(LOGO_POSITION))
+        out['logo_position'] = pos
     return out

@@ -1,4 +1,5 @@
 """Tests of the Linux game manager's backend: python3 -m unittest discover linux/launcher/tests (no device, no Steam, no podman needed)."""
+import json
 import os
 import struct
 import subprocess
@@ -394,7 +395,7 @@ class FakeSteam:
         elif fn == 'RemoveShortcut':
             top[0] = (top[0][0], top[0][1], [(t, str(i).encode(), e) for i, (t, _, e) in
                                               enumerate(x for x in sc if steam.get(x[2], 'appid') & 0xFFFFFFFF != args[0])])
-        elif fn != 'SetCustomArtworkForApp':
+        elif fn not in ('SetCustomArtworkForApp', 'SetCustomLogoPositionForApp'):
             key = {'SetShortcutName': 'AppName', 'SetShortcutExe': 'Exe', 'SetShortcutStartDir': 'StartDir', 'SetShortcutIcon': 'icon',
                    'SetShortcutLaunchOptions': 'LaunchOptions'}[fn]
             steam.put(by[args[0]], key, args[1])
@@ -417,14 +418,14 @@ class TestSteam(unittest.TestCase):
         (self.cfg / 'shortcuts.vdf').write_bytes(steam.serialize(top))
 
     def test_appid(self):
-        # the id addshortcut.py gave the hand-made Super Mario 3D World shortcut on the Thor (rungameid 12524121959404929024)
-        a = steam.appid_for('"/var/home/armada/nxbuild-gfx/launch-smb.sh"', 'Peanuts: Super Mario 3D World')
-        self.assertEqual(steam.rungameid(a), 12524121959404929024)
+        # Steam's id for a shortcut: the CRC-32 of its quoted exe and name, high bit set (matched against a hand-made shortcut on the Thor)
+        a = steam.appid_for('"/opt/peanuts/launch-smb.sh"', 'Peanuts: Super Mario 3D World')
+        self.assertEqual(steam.rungameid(a), 14085923006266212352)
 
     def test_sync(self):
         self.other_entry()
         before = (self.cfg / 'shortcuts.vdf').read_bytes()
-        ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')])
+        ch = steam.sync(self.cfg, '/opt/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')])
         self.assertEqual(ch, ['added Mario', 'added FE', 'added Peanuts Native'])
         self.assertEqual(len(list(self.cfg.glob('shortcuts.vdf.peanuts-*'))), 1)
         # a new game counts as just played, so Steam's home screen shows it first
@@ -432,10 +433,10 @@ class TestSteam(unittest.TestCase):
         ents = steam.entries(self.cfg)
         self.assertEqual([(n, t) for _, n, t in ents], [('Foo', None), ('Mario', TID), ('FE', '010055D009F78000'), ('Peanuts Native', 'ui')])
         # again: nothing to do
-        self.assertEqual(steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')]), [])
+        self.assertEqual(steam.sync(self.cfg, '/opt/x/.local/bin/peanuts', [steam.Wanted(TID, 'Mario'), steam.Wanted('010055D009F78000', 'FE')]), [])
         # one game gone, the other renamed: its app id (and so its artwork and play time) is kept
         old_id = ents[1][0]
-        ch = steam.sync(self.cfg, '/home/x/.local/bin/peanuts', [steam.Wanted(TID, 'Super Mario')])
+        ch = steam.sync(self.cfg, '/opt/x/.local/bin/peanuts', [steam.Wanted(TID, 'Super Mario')])
         self.assertEqual(sorted(ch), ['removed FE', 'updated Super Mario'])
         ents = steam.entries(self.cfg)
         self.assertEqual([(a, n) for a, n, t in ents if t == TID], [(old_id, 'Super Mario')])
@@ -477,8 +478,8 @@ class TestSteam(unittest.TestCase):
         self.assertEqual([n for _, n, _ in steam.entries(self.cfg)], ['Mario'])
 
     def test_hand_made_replaced(self):
-        legacy = steam.new_entry(steam.appid_for('"/home/x/launch-smb.sh"', 'Peanuts: Super Mario 3D World'), 'Peanuts: Super Mario 3D World',
-                                 '"/home/x/launch-smb.sh"', '"/home/x/"', '', '')
+        legacy = steam.new_entry(steam.appid_for('"/opt/x/launch-smb.sh"', 'Peanuts: Super Mario 3D World'), 'Peanuts: Super Mario 3D World',
+                                 '"/opt/x/launch-smb.sh"', '"/opt/x/"', '', '')
         (self.cfg / 'shortcuts.vdf').write_bytes(steam.serialize([(steam.T_MAP, b'shortcuts', [(steam.T_MAP, b'0', legacy)])]))
         # by default another tool's shortcut stays as it is
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False, dry_run=True)
@@ -557,10 +558,48 @@ class TestSteam(unittest.TestCase):
         # the entry's icon field: a sync fills it only when empty
         steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario', {'icon': '/a/icon.png'})], manager=False)
         top = steam.load(self.cfg / 'shortcuts.vdf')
-        steam.put(top[0][2][0][2], 'icon', '/home/me/custom.png')
+        steam.put(top[0][2][0][2], 'icon', '/opt/me/custom.png')
         steam.write(self.cfg / 'shortcuts.vdf', top)
         self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario', {'icon': '/a/icon.png'})], manager=False), [])
-        self.assertEqual(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'icon'), '/home/me/custom.png')
+        self.assertEqual(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'icon'), '/opt/me/custom.png')
+
+    def test_manager_art(self):
+        """The manager's hero is only its colour, with the name as a clear logo Steam lays over it; an earlier hero with the name drawn in is
+        replaced, the player's is not"""
+        from peanuts_linux import art
+        if art._qt() is None:
+            self.skipTest('no PySide6')
+        from PySide6 import QtGui
+        grid = self.cfg / 'grid'
+        out = art.make_manager(grid, 5)
+        self.assertEqual(sorted(out), ['grid', 'hero', 'icon', 'logo', 'logo_position', 'portrait'])
+        self.assertEqual(json.loads(out['logo_position'].read_text())['logoPosition']['pinnedPosition'], 'CenterCenter')
+        hero, logo = QtGui.QImage(str(out['hero'])), QtGui.QImage(str(out['logo']))
+        self.assertEqual({hero.pixelColor(x, y).name() for x in range(0, 1920, 97) for y in range(0, 620, 31)}, {art.ACCENT})
+        self.assertTrue(logo.hasAlphaChannel())
+        self.assertEqual(logo.pixelColor(0, 0).alpha(), 0)
+        self.assertEqual(art.make_manager(grid, 5), {'icon': grid / '5_icon.png'})
+        # the hero an earlier manager drew (the name on it) goes; Steam is told while it runs
+        art._manager_image(*art._qt(), 'hero', 1920, 620, old_hero=True).save(str(grid / '5_hero.png'))
+        self.assertEqual(sorted(art.make_manager(grid, 5)), ['hero', 'icon'])
+        (grid / '5_hero.png').write_bytes(b'\x89PNG the player\'s')
+        self.assertEqual(sorted(art.make_manager(grid, 5)), ['icon'])
+        self.assertEqual((grid / '5_hero.png').read_bytes(), b'\x89PNG the player\'s')
+
+    def test_live_new_art_for_entry_steam_has(self):
+        """Artwork drawn for an entry Steam already has (the manager's new logo) goes to the running Steam, which shows grid files only from its start"""
+        self.other_entry()
+        fake = FakeSteam(self.cfg / 'shortcuts.vdf')
+        steam.sync(self.cfg, '/p/peanuts', [], live=fake)
+        ui = fake.added[0]
+        fake.calls.clear()
+        pos = self.cfg / 'pos.json'
+        pos.write_text('{"nVersion": 1}')
+        ch = steam.sync(self.cfg, '/p/peanuts', [], live=fake, manager_art=lambda a: {'logo': self.write_png(f'{a}_logo.png'), 'logo_position': pos})
+        self.assertEqual(ch, ['updated Peanuts Native'])
+        self.assertEqual([c[:2] for c in fake.calls], [('SetCustomArtworkForApp', ui), ('SetCustomLogoPositionForApp', ui)])
+        self.assertEqual(fake.calls[0][4], 2)
+        self.assertEqual(fake.calls[1][2], '{"nVersion": 1}')
 
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
