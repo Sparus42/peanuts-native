@@ -71,7 +71,10 @@ static AVCodecContext *open_decoder(const char *name, const uint8_t *extra, int 
         if (!x->extradata) { F.free_context(&x); return NULL; }
         memcpy(x->extradata, extra, (size_t)extra_n); x->extradata_size = extra_n;
     }
-    if (threads > 0) x->thread_count = threads;
+    // Slice threads only: frame threads (FFmpeg's default for h264) hold thread_count - 1 more pictures back, on top of the stream's reorder depth. Umineko no Naku Koro ni
+    // Saku's opening movie (1080p, B-pyramid) had 4 pictures out of 8 packets, and its player sends no more packets while that many have not come back: the movie stood on
+    // its first frames until skipped (Thor, 2026-12-03). With slice threads a picture leaves as soon as the reorder depth allows, as from MediaCodec
+    if (threads > 0) { x->thread_count = threads; x->thread_type = FF_THREAD_SLICE; }
     int r = F.open2(x, c, NULL);
     if (r < 0) { LOG("[RED] linux: FFmpeg cannot open %s (%d)", name, r); F.free_context(&x); return NULL; }
     if (used) *used = c->name;
