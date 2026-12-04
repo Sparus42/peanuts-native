@@ -562,6 +562,39 @@ class TestSteam(unittest.TestCase):
         self.assertEqual(steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario', {'icon': '/a/icon.png'})], manager=False), [])
         self.assertEqual(steam.get(steam.load(self.cfg / 'shortcuts.vdf')[0][2][0][2], 'icon'), '/home/me/custom.png')
 
+    def test_manager_art(self):
+        """The manager's hero is only its colour, with the name as a clear logo Steam lays over it; an earlier hero with the name drawn in is
+        replaced, the player's is not"""
+        from peanuts_linux import art
+        if art._qt() is None:
+            self.skipTest('no PySide6')
+        from PySide6 import QtGui
+        grid = self.cfg / 'grid'
+        out = art.make_manager(grid, 5)
+        self.assertEqual(sorted(out), ['grid', 'hero', 'icon', 'logo', 'portrait'])
+        hero, logo = QtGui.QImage(str(out['hero'])), QtGui.QImage(str(out['logo']))
+        self.assertEqual({hero.pixelColor(x, y).name() for x in range(0, 1920, 97) for y in range(0, 620, 31)}, {art.ACCENT})
+        self.assertTrue(logo.hasAlphaChannel())
+        self.assertEqual(logo.pixelColor(0, 0).alpha(), 0)
+        self.assertEqual(art.make_manager(grid, 5), {'icon': grid / '5_icon.png'})
+        # the hero an earlier manager drew (the name on it) goes; Steam is told while it runs
+        art._manager_image(*art._qt(), 'hero', 1920, 620, old_hero=True).save(str(grid / '5_hero.png'))
+        self.assertEqual(sorted(art.make_manager(grid, 5)), ['hero', 'icon'])
+        (grid / '5_hero.png').write_bytes(b'\x89PNG the player\'s')
+        self.assertEqual(sorted(art.make_manager(grid, 5)), ['icon'])
+        self.assertEqual((grid / '5_hero.png').read_bytes(), b'\x89PNG the player\'s')
+
+    def test_live_new_art_for_entry_steam_has(self):
+        """Artwork drawn for an entry Steam already has (the manager's new logo) goes to the running Steam, which shows grid files only from its start"""
+        self.other_entry()
+        fake = FakeSteam(self.cfg / 'shortcuts.vdf')
+        steam.sync(self.cfg, '/p/peanuts', [], live=fake)
+        ui = fake.added[0]
+        fake.calls.clear()
+        ch = steam.sync(self.cfg, '/p/peanuts', [], live=fake, manager_art=lambda a: {'logo': self.write_png(f'{a}_logo.png')})
+        self.assertEqual(ch, ['updated Peanuts Native'])
+        self.assertEqual([(c[0], c[1], c[4]) for c in fake.calls], [('SetCustomArtworkForApp', ui, 2)])
+
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)
         self.assertEqual(ch, ['added Mario'])

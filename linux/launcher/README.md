@@ -168,11 +168,14 @@ package with a native module gets that module built for linux-aarch64 from a che
 `shortcuts.vdf` is Steam's binary key-value file. A sync changes only the entries whose launch options are `run <title ID>` (and the manager's, `ui`), keeps every
 field it does not set and every other shortcut as it was, removes only the entries of games turned off in Steam on their page (a game the library does not
 have ready, say on a memory card that is out, keeps its entry), and copies the file to `shortcuts.vdf.peanuts-<time>` first (the last 5 are kept). A renamed game keeps
-its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt. 
+its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt.
+The manager's own entry gets a plain hero and its name as `_logo.png`, which Steam lays over the hero.
 While Steam runs with its local debug port open (127.0.0.1:8080; ArmadaOS's Steam launcher and Decky Loader both turn it on), a sync makes the same changes through
 Steam's own shortcut calls (`SteamClient.Apps`, as Decky plugins such as SteamGridDB do; [steamlive.py](peanuts_linux/steamlive.py)): they show at once, Steam
 writes `shortcuts.vdf` itself, and a new entry gets the app id Steam picks. Otherwise, or when a call fails (the calls are not documented and can change with a
-Steam update), the sync writes the file, which Steam reads only when it starts: then **Restart Steam** (in Game Mode that restarts the session, about 20 s).
+Steam update), the sync writes the file, which Steam reads only when it starts: then **Restart Steam** (in Game Mode that restarts the session, about 20 s). The library's top row
+leaves that button out when Decky Loader is installed (`~/homebrew/services/PluginLoader`), since Decky keeps the port open; Setup still has it.
+After **Update Peanuts** installs a new version, the manager restarts itself after a 5 second countdown (A: now, any other button: stay).
 Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 

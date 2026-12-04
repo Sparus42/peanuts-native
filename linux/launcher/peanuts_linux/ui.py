@@ -72,6 +72,8 @@ class Backend(QObject):
         self._launch_on = False
         self._launch_appid = None
         self._restart = False   # the last Steam sync wrote shortcuts.vdf, which Steam shows after a restart
+        self._relaunch = False   # an update changed this manager's code: the task screen counts down to its restart
+        self.relaunch_now = False   # main() starts the manager again once the window has closed
         self._line.connect(self._append)
         self._finished.connect(self._done)
         self._iconsFound.connect(self.refresh)
@@ -106,6 +108,9 @@ class Backend(QObject):
         self.launchChanged.emit()
 
     launchWhenReady = Property(bool, _get_launch_on, _set_launch_on, notify=launchChanged)
+
+    @Property(bool, notify=versionChanged)
+    def relaunchOffered(self): return self._relaunch
 
     @Property('QVariantList', notify=logChanged)
     def log(self): return self._log
@@ -148,6 +153,11 @@ class Backend(QObject):
 
     @Property(bool, notify=setupChanged)
     def hasLepton(self): return self.lepton is not None
+
+    @Property(bool, constant=True)
+    def hasDecky(self):
+        """Decky Loader is installed: it keeps Steam's debug port open, so syncs show at once and the manager needs no Restart Steam button"""
+        return (Path.home() / 'homebrew/services/PluginLoader').exists()
 
     @Property('QVariantMap', notify=setupChanged)
     def setup(self): return self._setup
@@ -386,12 +396,27 @@ class Backend(QObject):
     @Slot()
     def updatePeanuts(self):
         def fn(log):
-            changed = relmod.update(self.settings, self.dirs, log=log)
+            before = relmod.current_commit(self.dirs)
+            relmod.update(self.settings, self.dirs, log=log)
+            msg = self._after_sync(self._sync(log))
+            # a package, a release tag or main: whichever moved, this manager still runs the code it started with
+            self._relaunch = relmod.current_commit(self.dirs) != before
             self._version, self._available = relmod.describe(self.dirs), ''
             self.versionChanged.emit()
-            msg = self._after_sync(self._sync(log))
-            return 'Updated: close and start Peanuts Native again to use the new version. ' + msg if changed else msg
+            return 'Updated: Peanuts Native restarts to use the new version. ' + msg if self._relaunch else msg
+        self._relaunch = False
+        self.versionChanged.emit()
         self._start('Updating Peanuts', fn)
+
+    @Slot()
+    def relaunch(self):
+        self.relaunch_now = True
+        QGuiApplication.quit()
+
+    @Slot()
+    def stayOpen(self):
+        self._relaunch = False
+        self.versionChanged.emit()
 
     @Slot()
     def buildHost(self):
@@ -556,4 +581,18 @@ def main():
                 win.grabWindow().save(shot)
                 app.quit()
         QTimer.singleShot(1200, step)
-    return app.exec()
+    code = app.exec()
+    if backend.relaunch_now:
+        relaunch()
+    return code
+
+
+def relaunch():
+    """Starts the manager again in this process, so Steam keeps counting it as the same running shortcut. A package runs from app/current (the
+    update moved it; the folder this one runs from may be gone), a git checkout from itself (its files changed in place)"""
+    from .release import packaged
+    cur = Dirs().root / 'app' / 'current' / 'linux' / 'launcher' / 'peanuts'
+    exe = str(cur) if packaged() and cur.is_file() else os.path.realpath(sys.argv[0])
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, [sys.executable, exe] + sys.argv[1:])

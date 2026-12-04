@@ -245,6 +245,7 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
     sc = top[0][2]
     was = {get(e, 'appid', 0) & 0xFFFFFFFF: list(e) for t, _, e in sc if t == T_MAP}
     adds = []   # live: (name, launch options, art maker) of the entries Steam adds
+    drawn = []   # live: (appid, {kind: path}) of the artwork made now for entries Steam has, which it shows only once it is told
     exe_q = f'"{exe}"'
     start = f'"{Path(exe).parent}/"'
     want = {w.tid: w for w in wanted}
@@ -267,6 +268,10 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
                 if art.get('icon') and not get(e, 'icon', ''):   # an icon the player chose in Steam stays
                     put(e, 'icon', str(art['icon']))
                     changes.append(f'updated {MANAGER}')
+                if any(k in LIVE_ART for k in art):
+                    drawn.append((get(e, 'appid') & 0xFFFFFFFF, art))
+                    if f'updated {MANAGER}' not in changes:
+                        changes.append(f'updated {MANAGER}')
         if t == T_MAP and replace_legacy and is_legacy(e):
             changes.append(f'removed the hand-made {get(e, "AppName")}')
             continue
@@ -288,9 +293,11 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         if art_maker:
             appid = get(e, 'appid') & 0xFFFFFFFF
             w.art = art_maker(appid, w) or w.art
+            if any(k in LIVE_ART for k in w.art):
+                drawn.append((appid, w.art))
         if w.art.get('icon') and not get(e, 'icon', ''):   # an icon the player chose in Steam stays
             put(e, 'icon', str(w.art['icon']))
-        if serialize(e) != before:
+        if serialize(e) != before or (drawn and drawn[-1][1] is w.art):
             changes.append(f'updated {w.name}')
         keep.append((t, k, e))
     for tid, w in want.items():
@@ -320,17 +327,24 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
         config.mkdir(parents=True, exist_ok=True)
         backup(path)
         if live:
-            _apply_live(live, path, was, [e for t, _, e in keep if t == T_MAP], adds, exe, start)
+            _apply_live(live, path, was, [e for t, _, e in keep if t == T_MAP], adds, exe, start, drawn)
         else:
             write(path, top)
     return changes
 
 
-# Steam's artwork kinds (SetCustomArtworkForApp): the art module's portrait, wide grid and hero
-LIVE_ART = {'portrait': 0, 'hero': 1, 'grid': 3}
+# Steam's artwork kinds (SetCustomArtworkForApp): the art module's portrait, wide grid, hero and logo
+LIVE_ART = {'portrait': 0, 'hero': 1, 'logo': 2, 'grid': 3}
 
 
-def _apply_live(live, path, before, after, adds, exe, start_q):
+def _push_art(live, appid, art):
+    for kind, asset in LIVE_ART.items():
+        if art.get(kind):
+            data = Path(art[kind]).read_bytes()
+            live.call('SetCustomArtworkForApp', appid, base64.b64encode(data).decode(), 'jpg' if data[:2] == b'\xff\xd8' else 'png', asset)
+
+
+def _apply_live(live, path, before, after, adds, exe, start_q, drawn=()):
     """Makes the running Steam's shortcuts what sync worked out: before {appid: entry} -> after [entry] plus adds. The Set calls store their value as it
     is (so Exe and StartDir go in quoted, as in the file); AddShortcut quotes the exe itself, and names the shortcut after it and drops the launch options
     whatever it is given, so those are set after it is added"""
@@ -358,10 +372,10 @@ def _apply_live(live, path, before, after, adds, exe, start_q):
         art = (art_maker(appid) or {}) if art_maker else {}
         if art.get('icon'):
             live.call('SetShortcutIcon', appid, str(art['icon']))
-        for kind, asset in LIVE_ART.items():
-            if art.get(kind):
-                data = Path(art[kind]).read_bytes()
-                live.call('SetCustomArtworkForApp', appid, base64.b64encode(data).decode(), 'jpg' if data[:2] == b'\xff\xd8' else 'png', asset)
+        _push_art(live, appid, art)
+    for appid, art in drawn:
+        if appid in now:
+            _push_art(live, appid, art)
     # Steam writes shortcuts.vdf about a second after a change: wait for it, so the next sync reads what Steam has
     for _ in range(50):
         if path.exists() and path.stat().st_mtime_ns != mtime:

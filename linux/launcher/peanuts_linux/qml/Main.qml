@@ -76,11 +76,12 @@ ApplicationWindow {
                         PButton { id: bUpdate; text: "Update Peanuts"; onActivated: { backend.updatePeanuts(); stack.push(taskPage) }
                                   KeyNavigation.left: bSetup; KeyNavigation.right: bSync; KeyNavigation.down: grid }
                         PButton { id: bSync; text: "Sync Steam"; onActivated: { backend.syncSteam(); stack.push(taskPage) }
-                                  KeyNavigation.left: bUpdate; KeyNavigation.right: bRestart; KeyNavigation.down: grid }
-                        PButton { id: bRestart; text: "Restart Steam"; onActivated: backend.restartSteam()
+                                  KeyNavigation.left: bUpdate; KeyNavigation.right: bRestart.visible ? bRestart : bQuit; KeyNavigation.down: grid }
+                        PButton { id: bRestart; text: "Restart Steam"; onActivated: backend.restartSteam(); visible: !backend.hasDecky
                                   KeyNavigation.left: bSync; KeyNavigation.right: bQuit; KeyNavigation.down: grid }
                         PButton { id: bQuit; text: "Quit"; onActivated: backend.quit()
-                                  KeyNavigation.left: bRestart; KeyNavigation.down: grid }
+                                  Keys.onEscapePressed: backend.quit()   // B leads to Quit (the grid's B), so B on Quit exits
+                                  KeyNavigation.left: bRestart.visible ? bRestart : bSync; KeyNavigation.down: grid }
                     }
                 }
 
@@ -623,6 +624,24 @@ ApplicationWindow {
                     Label { Layout.fillWidth: true; visible: text !== "" && backend.busy; text: backend.progressDetail; elide: Text.ElideRight
                             color: theme.dim; font.pixelSize: theme.font * 0.75 }
                 }
+                // an update that changed the manager: it starts again after a countdown; A restarts it now, any other button keeps it open
+                Rectangle {
+                    id: relaunchBox
+                    visible: !backend.busy && backend.relaunchOffered
+                    property int secs: 5
+                    Layout.fillWidth: true; Layout.preferredHeight: relaunchText.implicitHeight + theme.pad
+                    color: theme.cardHi; radius: theme.pad / 2
+                    border.width: 2; border.color: theme.accent
+                    onVisibleChanged: if (visible) { secs = 5; forceActiveFocus() } else lines.forceActiveFocus()
+                    Timer { interval: 1000; repeat: true; running: relaunchBox.visible
+                            onTriggered: if (--relaunchBox.secs <= 0) backend.relaunch() }
+                    Keys.onPressed: (event) => {
+                        event.accepted = true
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) backend.relaunch(); else backend.stayOpen()
+                    }
+                    Label { id: relaunchText; anchors.centerIn: parent; color: theme.text; font.pixelSize: theme.font * 0.9
+                            text: "Restarting Peanuts Native in " + relaunchBox.secs + " s   ·   A: now   ·   any other button: stay" }
+                }
                 // a Prepare: start the game from Steam when it is done (the manager quits; Steam then counts it as played)
                 PButton { id: bLaunch; visible: backend.busy && backend.launchOffered; focus: visible
                           text: "Launch when ready: " + (backend.launchWhenReady ? "on" : "off")
@@ -667,7 +686,7 @@ ApplicationWindow {
                 }
                 Label { color: theme.dim; font.pixelSize: theme.font * 0.75
                         text: (lines.activeFocus ? "↑ ↓: scroll the log   LB RB: a page" : "↓: the log")
-                              + (backend.busy ? "" : "   A or B: back") }
+                              + (backend.busy || relaunchBox.visible ? "" : "   A or B: back") }
             }
         }
     }
