@@ -186,7 +186,10 @@ def build(dirs, log=print, jobs=None):
     work.mkdir(parents=True, exist_ok=True)
     script = ('set -e; git config --global --add safe.directory /src; '
               'cmake -S /src/linux/host -B /build -G Ninja -DNX_GENERIC_HOST=ON -DCMAKE_BUILD_TYPE=Release >/build/configure.log 2>&1 || { tail -40 /build/configure.log; exit 1; }; '
-              f'cmake --build /build {"-j " + str(jobs) if jobs else ""}')
+              f'cmake --build /build {"-j " + str(jobs) if jobs else ""}; '
+              # the importer too, as a release's host has it: the manager reads the icons of games that are only NSP files with it
+              'cmake -S /src/dm/peanuts/import -B /build/import -G Ninja -DCMAKE_BUILD_TYPE=Release >/build/import-configure.log 2>&1 '
+              f'&& cmake --build /build/import --target nximport_cli {"-j " + str(jobs) if jobs else ""} || echo "the importer was not built (game icons from NSP files need it)"')
     _run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-v', f'{REPO}:/src', '-v', f'{work}:/build', img, 'bash', '-c', script], log)
     built = work / 'nxhost'
     if not built.is_file():
@@ -195,6 +198,8 @@ def build(dirs, log=print, jobs=None):
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     shutil.copy2(built, tmp / 'nxhost')
+    if (work / 'import' / 'nximport_cli').is_file():
+        shutil.copy2(work / 'import' / 'nximport_cli', tmp / 'nximport_cli')
     log('making the game profiles')
     made = make_profiles(tmp / 'profiles', log=log)
     log(f'{len(made)} profiles')
