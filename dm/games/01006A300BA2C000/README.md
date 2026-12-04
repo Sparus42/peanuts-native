@@ -2,7 +2,7 @@
 
 Japanese release, update v196608 over the base game, SDK 9.3.1. Its own engine (no known engine was recognised), rendering with **NVN** (`main` imports only `nvnBootstrapLoader` from it). Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`; the base game also has a second movie module, `subsdk1`, which the update's ExeFS leaves out.
 
-Status: a provisional profile of this fork, written on Linux from a survey of the game files and the shader split. **The game has not been packed or booted with it yet**, on any device or driver. The memory keys are the survey's guess.
+Status: a profile of this fork, written on Linux from a survey of the game files and the shader split. Prepared and played on an AYN Thor (ArmadaOS, Adreno 740, Turnip from Mesa 26.2.6, the Linux host) on 2026-12-03: the opening movie with its sound, the title and the game at 60 fps (the host's 5-second frame lines), no crash. That took three host fixes found with this game: the targeted split that reads no RomFS file (`shader_split.py` `profile_files`), the Linux sound feeder ring (`hle_audio.c`; before it half of the stream was silence) and H.264 on slice threads (`av_ffmpeg.c`; before it the opening movie stood on its first frames). The system driver was not tried, and the heap region is sized from the game's request, not measured beyond it.
 
 ## What was found
 
@@ -28,6 +28,6 @@ Times on the AYN Thor in the build container: import 22 s, survey 26 s, provisio
 
 ## Open
 
-- Pack and boot on a device: the title, a new game, text and movies.
-- Whether `data.rom` holds shaders the split missed.
-- The memory keys, once the heap the game asks for is seen.
+- Long play: later chapters, saves, other movies.
+- Whether `data.rom` holds shaders the split missed (none was missing in the opening).
+- The alias region beside the 3.25 GB heap region (1.25 GB) is not measured.
