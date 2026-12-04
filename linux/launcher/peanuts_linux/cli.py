@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
@@ -282,6 +283,8 @@ def cmd_steam(args):
     if args.action == 'restart':
         subprocess.run(['steam', '-shutdown'])
         return 0
+    if args.action == 'artwork':
+        return steam_artwork(cfg, args.title_id)
     if args.action == 'remove':
         live = None if args.dry_run else steamlive.Steam.connect()
         try:
@@ -318,6 +321,32 @@ def cmd_steam(args):
         print('Steam is up to date')
     elif restart:
         print('Steam shows the change after it restarts (peanuts steam restart)')
+    return 0
+
+
+def steam_artwork(cfg, tid):
+    """Opens the SteamGridDB Decky plugin's page for a game's Steam entry (the manager runs it after it quits, so Steam's UI shows it)"""
+    ids = [a for a, _, t in steam.entries(cfg) if tid and t == tid.upper()]
+    if not ids:
+        print(f'peanuts: {tid or "a title ID is needed"}{" is not in Steam" if tid else ""}', file=sys.stderr)
+        return 1
+    if not steamlive.sgdb_enabled():
+        print('peanuts: the SteamGridDB Decky plugin is not installed or is turned off', file=sys.stderr)
+        return 1
+    for _ in range(10):   # Steam's UI may take a moment to come back after the manager quits
+        live = steamlive.Steam.connect()
+        if live:
+            break
+        time.sleep(1)
+    else:
+        print('peanuts: Steam\'s UI cannot be reached (its debug port is closed)', file=sys.stderr)
+        return 1
+    try:
+        with live:
+            live.navigate(f'/steamgriddb/{ids[0]}')
+    except steamlive.LiveError as e:
+        print(f'peanuts: {e}', file=sys.stderr)
+        return 1
     return 0
 
 
@@ -388,8 +417,10 @@ def main(argv=None):
     p.add_argument('--install-from', metavar='FOLDER', help='install the unpacked release package in FOLDER (its install.sh)')
     p.add_argument('-j', '--jobs', type=int)
     p.set_defaults(fn=cmd_update)
-    p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart, remove (every Peanuts entry, for uninstall.sh)')
-    p.add_argument('action', choices=('sync', 'list', 'restart', 'remove'), nargs='?', default='sync')
+    p = sub.add_parser('steam', help='Steam shortcuts: sync (default), list, restart, remove (every Peanuts entry, for uninstall.sh), '
+                                     'artwork <title ID> (the SteamGridDB Decky plugin\'s page for it)')
+    p.add_argument('action', choices=('sync', 'list', 'restart', 'remove', 'artwork'), nargs='?', default='sync')
+    p.add_argument('title_id', nargs='?', help='artwork: the game')
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--no-manager', action='store_true', help='leave out the Peanuts manager\'s own entry')
     p.set_defaults(fn=cmd_steam)
