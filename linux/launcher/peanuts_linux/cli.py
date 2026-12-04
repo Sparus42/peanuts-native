@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
@@ -325,7 +324,7 @@ def cmd_steam(args):
 
 
 def steam_artwork(cfg, tid):
-    """Opens the SteamGridDB Decky plugin's page for a game's Steam entry (the manager runs it after it quits, so Steam's UI shows it)"""
+    """Opens the SteamGridDB Decky plugin's page for a game's Steam entry (the manager's Change Artwork)"""
     ids = [a for a, _, t in steam.entries(cfg) if tid and t == tid.upper()]
     if not ids:
         print(f'peanuts: {tid or "a title ID is needed"}{" is not in Steam" if tid else ""}', file=sys.stderr)
@@ -333,12 +332,8 @@ def steam_artwork(cfg, tid):
     if not steamlive.sgdb_enabled():
         print('peanuts: the SteamGridDB Decky plugin is not installed or is turned off', file=sys.stderr)
         return 1
-    for _ in range(10):   # Steam's UI may take a moment to come back after the manager quits
-        live = steamlive.Steam.connect()
-        if live:
-            break
-        time.sleep(1)
-    else:
+    live = steamlive.Steam.connect()
+    if not live:
         print('peanuts: Steam\'s UI cannot be reached (its debug port is closed)', file=sys.stderr)
         return 1
     try:

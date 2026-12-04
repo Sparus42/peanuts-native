@@ -315,17 +315,14 @@ class Backend(QObject):
         self._start('Preparing', fn, g, progmod.Progress(bool(prepare.glslc_wanted(tid))) if builds else None)
 
     def _start_in_steam(self, appid):
-        """Quits the manager and has Steam start the game a few seconds later, so Steam counts it as played (its home screen shows it first)"""
-        self._after_quit(['steam', f'steam://rungameid/{steam.rungameid(appid)}'])
-
-    def _after_quit(self, cmd):
-        """Quits the manager and runs cmd 3 s later. systemd-run starts it outside Steam's process tree: Steam sees the manager end first, which it
-        waits for before it starts another game or shows its own UI again"""
+        """Quits the manager and has Steam start the game a few seconds later, so Steam counts it as played (its home screen shows it first).
+        systemd-run starts it outside Steam's process tree: Steam sees the manager end first, which it waits for before it starts another game"""
+        url = f'steam://rungameid/{steam.rungameid(appid)}'
+        cmd = ['systemd-run', '--user', '--quiet', '--collect', '--on-active=3', 'steam', url]
         try:
-            subprocess.run(['systemd-run', '--user', '--quiet', '--collect', '--on-active=3'] + cmd, check=True, timeout=10,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(cmd, check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
-            subprocess.Popen(['sh', '-c', 'sleep 3; exec "$@"', 'sh'] + cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(['sh', '-c', f'sleep 3; exec steam {url}'], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         QGuiApplication.quit()
 
     @Slot()
@@ -335,10 +332,12 @@ class Backend(QObject):
 
     @Slot()
     def changeArtwork(self):
-        """Quits the manager, then opens the SteamGridDB plugin's page for the game in Steam"""
+        """Opens the SteamGridDB plugin's page for the game in Steam's UI, over the manager, which stays open (B in Steam returns to it)"""
         if self._ready is not None:
-            env = [f'--setenv={k}={v}' for k, v in os.environ.items() if k.startswith('PEANUTS_')]   # a test install's own data and settings
-            self._after_quit(env + [str(exe_path()), 'steam', 'artwork', self._ready[0]])
+            from .cli import steam_artwork
+            cfg = steam.user_config(self.settings.get('steam_user', ''))
+            if cfg is not None:
+                threading.Thread(target=steam_artwork, args=(cfg, self._ready[0]), daemon=True).start()
 
     @Slot(str)
     def updateCompanion(self, tid):

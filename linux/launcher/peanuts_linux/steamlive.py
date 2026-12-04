@@ -146,6 +146,7 @@ class Steam:
         return self.js(f'SteamClient.Apps.{fn}({", ".join(json.dumps(a) for a in args)})')
 
     def navigate(self, path):
-        """Opens a page of Steam's UI (Game Mode's main window), as Decky's Navigation.Navigate does"""
-        self.js('(SteamUIStore.GetFocusedWindowInstance() || SteamUIStore.WindowStore.GamepadUIMainWindowInstance)'
-                f'.Navigate({json.dumps(path)})')
+        """Opens a page of Steam's UI (Game Mode's main window), as Decky's Navigation.Navigate does; over a running game (such as the manager)
+        it shows as Steam's overlay, which B or the Steam button leaves"""
+        self.js('(() => { const w = SteamUIStore.GetFocusedWindowInstance() || SteamUIStore.WindowStore.GamepadUIMainWindowInstance;'
+                f' w.MenuStore.OpenMainMenu(); w.Navigate({json.dumps(path)}); w.MenuStore.CloseSideMenus() }})()')
