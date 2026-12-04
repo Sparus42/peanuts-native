@@ -1,4 +1,5 @@
 """Tests of the Linux game manager's backend: python3 -m unittest discover linux/launcher/tests (no device, no Steam, no podman needed)."""
+import json
 import os
 import struct
 import subprocess
@@ -394,7 +395,7 @@ class FakeSteam:
         elif fn == 'RemoveShortcut':
             top[0] = (top[0][0], top[0][1], [(t, str(i).encode(), e) for i, (t, _, e) in
                                               enumerate(x for x in sc if steam.get(x[2], 'appid') & 0xFFFFFFFF != args[0])])
-        elif fn != 'SetCustomArtworkForApp':
+        elif fn not in ('SetCustomArtworkForApp', 'SetCustomLogoPositionForApp'):
             key = {'SetShortcutName': 'AppName', 'SetShortcutExe': 'Exe', 'SetShortcutStartDir': 'StartDir', 'SetShortcutIcon': 'icon',
                    'SetShortcutLaunchOptions': 'LaunchOptions'}[fn]
             steam.put(by[args[0]], key, args[1])
@@ -571,7 +572,8 @@ class TestSteam(unittest.TestCase):
         from PySide6 import QtGui
         grid = self.cfg / 'grid'
         out = art.make_manager(grid, 5)
-        self.assertEqual(sorted(out), ['grid', 'hero', 'icon', 'logo', 'portrait'])
+        self.assertEqual(sorted(out), ['grid', 'hero', 'icon', 'logo', 'logo_position', 'portrait'])
+        self.assertEqual(json.loads(out['logo_position'].read_text())['logoPosition']['pinnedPosition'], 'CenterCenter')
         hero, logo = QtGui.QImage(str(out['hero'])), QtGui.QImage(str(out['logo']))
         self.assertEqual({hero.pixelColor(x, y).name() for x in range(0, 1920, 97) for y in range(0, 620, 31)}, {art.ACCENT})
         self.assertTrue(logo.hasAlphaChannel())
@@ -591,9 +593,13 @@ class TestSteam(unittest.TestCase):
         steam.sync(self.cfg, '/p/peanuts', [], live=fake)
         ui = fake.added[0]
         fake.calls.clear()
-        ch = steam.sync(self.cfg, '/p/peanuts', [], live=fake, manager_art=lambda a: {'logo': self.write_png(f'{a}_logo.png')})
+        pos = self.cfg / 'pos.json'
+        pos.write_text('{"nVersion": 1}')
+        ch = steam.sync(self.cfg, '/p/peanuts', [], live=fake, manager_art=lambda a: {'logo': self.write_png(f'{a}_logo.png'), 'logo_position': pos})
         self.assertEqual(ch, ['updated Peanuts Native'])
-        self.assertEqual([(c[0], c[1], c[4]) for c in fake.calls], [('SetCustomArtworkForApp', ui, 2)])
+        self.assertEqual([c[:2] for c in fake.calls], [('SetCustomArtworkForApp', ui), ('SetCustomLogoPositionForApp', ui)])
+        self.assertEqual(fake.calls[0][4], 2)
+        self.assertEqual(fake.calls[1][2], '{"nVersion": 1}')
 
     def test_empty_file(self):
         ch = steam.sync(self.cfg, '/p/peanuts', [steam.Wanted(TID, 'Mario')], manager=False)

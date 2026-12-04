@@ -268,7 +268,7 @@ def sync(config, exe, wanted, manager=True, art_maker=None, dry_run=False, repla
                 if art.get('icon') and not get(e, 'icon', ''):   # an icon the player chose in Steam stays
                     put(e, 'icon', str(art['icon']))
                     changes.append(f'updated {MANAGER}')
-                if any(k in LIVE_ART for k in art):
+                if any(k in LIVE_ART or k == 'logo_position' for k in art):
                     drawn.append((get(e, 'appid') & 0xFFFFFFFF, art))
                     if f'updated {MANAGER}' not in changes:
                         changes.append(f'updated {MANAGER}')
@@ -342,6 +342,11 @@ def _push_art(live, appid, art):
         if art.get(kind):
             data = Path(art[kind]).read_bytes()
             live.call('SetCustomArtworkForApp', appid, base64.b64encode(data).decode(), 'jpg' if data[:2] == b'\xff\xd8' else 'png', asset)
+    if art.get('logo_position'):   # Steam reads the file only when it starts; without this call it shows there from the next start
+        try:
+            live.call('SetCustomLogoPositionForApp', appid, Path(art['logo_position']).read_text())
+        except steamlive.LiveError:
+            pass
 
 
 def _apply_live(live, path, before, after, adds, exe, start_q, drawn=()):

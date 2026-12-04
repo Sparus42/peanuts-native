@@ -169,7 +169,7 @@ package with a native module gets that module built for linux-aarch64 from a che
 field it does not set and every other shortcut as it was, removes only the entries of games turned off in Steam on their page (a game the library does not
 have ready, say on a memory card that is out, keeps its entry), and copies the file to `shortcuts.vdf.peanuts-<time>` first (the last 5 are kept). A renamed game keeps
 its app id, so its artwork and play time stay. Artwork goes to `config/grid/<app id>{p.png,.png,_hero.png,_icon.*}`, made from the game's icon with Qt.
-The manager's own entry gets a plain hero and its name as `_logo.png`, which Steam lays over the hero.
+The manager's own entry gets a plain hero and its name as `_logo.png`, which Steam lays over the hero, centred (`<app id>.json`).
 While Steam runs with its local debug port open (127.0.0.1:8080; ArmadaOS's Steam launcher and Decky Loader both turn it on), a sync makes the same changes through
 Steam's own shortcut calls (`SteamClient.Apps`, as Decky plugins such as SteamGridDB do; [steamlive.py](peanuts_linux/steamlive.py)): they show at once, Steam
 writes `shortcuts.vdf` itself, and a new entry gets the app id Steam picks. Otherwise, or when a call fails (the calls are not documented and can change with a

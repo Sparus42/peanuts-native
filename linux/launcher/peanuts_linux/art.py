@@ -2,6 +2,7 @@
 wide capsule, the hero and the icon, in config/grid named after the shortcut's app id. Drawn with Qt (PySide6, which ArmadaOS ships) when it is there;
 without it only the icon is written, and Steam shows its own placeholder capsules. A file already there (artwork the player chose in Steam, which Steam
 keeps under the same names, or one made before) is never replaced."""
+import json
 import os
 from pathlib import Path
 
@@ -92,6 +93,7 @@ def make(grid, appid, name, icon):
 
 
 ACCENT, INK = '#f2b134', '#121417'
+LOGO_POSITION = {'nVersion': 1, 'logoPosition': {'pinnedPosition': 'CenterCenter', 'nWidthPct': 85, 'nHeightPct': 45}}
 
 
 def _manager_image(QtCore, QtGui, kind, w, h, old_hero=False):
@@ -131,12 +133,12 @@ def make_manager(grid, appid):
     grid = Path(grid)
     grid.mkdir(parents=True, exist_ok=True)
     out = {}
-    # the logo is about as wide as Steam's own (a 1280-wide picture), and only as tall as the name, so Steam scales the name and not empty space
+    # the logo is only as tall as the name, and so Steam scales the name and not empty space, and big enough that it is not scaled up
     f = QtGui.QFont()
     f.setBold(True)
-    f.setPixelSize(int(160 * 0.8))
-    logo_w = QtGui.QFontMetrics(f).horizontalAdvance('Peanuts Native') + 40
-    kinds = list(SIZES.items()) + [('logo', ('_logo.png', logo_w, 160)), ('icon', ('_icon.png', 256, 256))]
+    f.setPixelSize(int(320 * 0.8))
+    logo_w = QtGui.QFontMetrics(f).horizontalAdvance('Peanuts Native') + 80
+    kinds = list(SIZES.items()) + [('logo', ('_logo.png', logo_w, 320)), ('icon', ('_icon.png', 256, 256))]
     for kind, (suffix, w, h) in kinds:
         if (have := existing(grid, appid, suffix)) is not None:
             if kind == 'icon':
@@ -146,4 +148,9 @@ def make_manager(grid, appid):
         path = grid / f'{appid}{suffix}'
         _manager_image(QtCore, QtGui, kind, w, h).save(str(path))
         out[kind] = path
+    # where Steam puts the logo on the hero (the file Steam writes when the player moves it): centred and as big as the name was in the old hero
+    pos = grid / f'{appid}.json'
+    if not pos.is_file():
+        pos.write_text(json.dumps(LOGO_POSITION))
+        out['logo_position'] = pos
     return out
