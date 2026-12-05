@@ -68,7 +68,7 @@ When it finishes, the manager adds the game to Steam, and it appears in your lib
 says Steam needs a restart, press **Restart Steam** in the top row.) Start it from Steam like any
 other game. Steam Input works as usual, so you can rebind controls in Steam.
 
-The game's page also has **In Steam: on/off**, **Install or update the companion**, and **Last log**.
+The game's page also has **In Steam** (on or off), **Mode**, **Mods**, **Companion** (install or update it), **Last log** and **Remove**.
 
 ## Companions on the bottom screen
 
@@ -114,7 +114,7 @@ Per-game extra settings go in `~/.config/peanuts/settings.json`, under the game'
 
 ## Reporting a problem
 
-Each start writes a log to `~/.local/share/peanuts/logs/<title ID>-<date>-<time>.log` (the last 5 per game are kept). The game's **Last log** button shows
+Each start writes a log to `~/.local/share/peanuts/logs/<title ID>-<date>-<time>.log` (the last 5 per game are kept). The game's **Last log** row shows
 the end of the newest one.
 
 Send the person who shared this fork with you:
