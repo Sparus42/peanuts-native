@@ -105,13 +105,21 @@ ApplicationWindow {
                     cellHeight: cellWidth * 1.35
                     highlightFollowsCurrentItem: false
                     keyNavigationWraps: false
-                    // there is no highlight item for the view to follow, so it keeps the chosen game in view itself
-                    onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, GridView.Contain)
+                    // there is no highlight item for the view to follow, so it keeps the chosen game's row centred
+                    // itself (the view stops at its ends, so the top and bottom rows stay at the edges), leaving
+                    // the rows above and below in sight
+                    onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, GridView.Center)
                     Keys.onReturnPressed: if (currentIndex >= 0) stack.push(gamePage, { game: backend.games[currentIndex] })
                     Keys.onUpPressed: (event) => {
                         if (count === 0) { bSetup.forceActiveFocus(); return }
                         if (currentIndex < Math.floor(width / cellWidth)) bSetup.forceActiveFocus()
                         else moveCurrentIndexUp()
+                    }
+                    // Qt's GridView stays put on Down when the shorter last row has no game below; go to its last game
+                    Keys.onDownPressed: (event) => {
+                        const cols = Math.floor(width / cellWidth)
+                        if (currentIndex + cols < count) moveCurrentIndexDown()
+                        else if (Math.floor(currentIndex / cols) < Math.floor((count - 1) / cols)) currentIndex = count - 1
                     }
                     Keys.onEscapePressed: bQuit.forceActiveFocus()
                     delegate: Item {
