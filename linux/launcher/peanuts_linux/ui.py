@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, run, setup as setupmod, steam, steamlive
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, remove as removemod, run, setup as setupmod, steam, steamlive
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -37,6 +37,13 @@ class Icons(QQuickImageProvider):
             img = QImage(8, 8, QImage.Format_RGB32)
             img.fill(0x303030)
         return img
+
+
+def _bytes(n):
+    for unit in ('bytes', 'KB', 'MB', 'GB'):
+        if n < 1024 or unit == 'GB':
+            return f'{n:.0f} {unit}' if unit in ('bytes', 'KB') else f'{n:.1f} {unit}'
+        n /= 1024
 
 
 class Backend(QObject):
@@ -198,6 +205,7 @@ class Backend(QObject):
             d['unknown_update'] = (f'v{u[-1]}' if (u := prepare.unknown_updates(g)) and prepare.pc_buildable(tid) else '')
             d['icon'] = f'image://icon/{tid}?{int(time.time())}'
             d['in_steam'] = tid in appids   # Launch (when ready) and Change Artwork
+            d['removable'] = bool(removemod.prepared(g, self.dirs) or removemod.game_files(g)[0])
             out.append(d)
         self._games = out
         self._find_icons(games)
@@ -285,7 +293,8 @@ class Backend(QObject):
         self.progressChanged.emit()
         self.refresh()
 
-    def _sync(self, log):
+    def _sync(self, log, drop=()):
+        """drop: title IDs whose entries go now (removed games)"""
         cfg = steam.user_config(self.settings.get('steam_user', ''))
         if cfg is None:
             log('No Steam user found: Steam entries not changed')
@@ -295,7 +304,7 @@ class Backend(QObject):
                 if g.state in library.IN_STEAM and self.settings.game(t).get('steam', True)]
         changes, self._restart = steam.sync_steam(cfg, str(exe_path()), want, log=log,
                                                   art_maker=lambda appid, w: art.make(cfg / 'grid', appid, w.name, w.art.get('_icon')),
-                                                  manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings))
+                                                  manager_art=lambda appid: art.make_manager(cfg / 'grid', appid), remove=turned_off(self.settings) | set(drop))
         for c in changes:
             log(f'Steam: {c}')
         return changes
@@ -364,6 +373,34 @@ class Backend(QObject):
         from . import companion
         g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
         self._start('Installing the companion', lambda log: (companion.install(tid, self.dirs, log), 'Done')[1], g)
+
+    @Slot(str, result='QVariantMap')
+    def removeInfo(self, tid):
+        """What Remove would delete (remove.summary), with the sizes as text"""
+        g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
+        if g is None:
+            return {}
+        d = removemod.summary(g, self.dirs)
+        d['prepared_text'], d['all_text'] = _bytes(d['prepared_size']), _bytes(d['all_size'])
+        d['lepton'] = g.lepton_pack is not None
+        return d
+
+    @Slot(str, bool)
+    def removeGame(self, tid, all_files):
+        """Deletes the game's prepared files, or (all_files) the game entirely, then its Steam entry. Saves stay"""
+        g = library.scan(self.settings, self.dirs, self.lepton).get(tid)
+        if g is None:
+            return
+
+        def fn(log):
+            cfg = steam.user_config(self.settings.get('steam_user', ''))
+            appid = self._appids().get(tid)
+            n = removemod.remove(g, self.settings, self.dirs, all_files, log)   # it logs that the saves stay
+            msg = self._after_sync(self._sync(log, drop={tid}))
+            if appid is not None and cfg is not None and appid not in self._appids().values():
+                steam.drop_art(cfg / 'grid', appid)   # a removed shortcut's artwork, which Steam leaves
+            return ('Removed' if all_files else 'Prepared files removed; the game files stay') + f' ({n} files and folders). {msg}'
+        self._start('Removing', fn, g)
 
     # ---- mods ----
     @Slot(str, result='QVariantList')
