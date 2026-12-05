@@ -434,7 +434,7 @@ ApplicationWindow {
                 if (live.profile) set.push({ id: "mods", title: "Mods", opens: true, value: live.mods ? live.mods_on + " of " + live.mods + " on" : "None",
                                              tone: live.mods_on ? "good" : "" })
                 if (built) more = more.concat(main)
-                if (live.state === "ready" || live.state === "needs-mod-build")
+                if (backend.hasSecondScreen && (live.state === "ready" || live.state === "needs-mod-build"))
                     more.push({ id: "companion", title: "Companion", value: "Install or update", help: "The Eden Duo companion for the bottom screen, if the game has one." })
                 more.push({ id: "log", title: "Last log", opens: true })
                 if (live.removable && !backend.busy) more.push({ id: "remove", title: "Remove", opens: true, help: "Its saves always stay." })

@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, eden as edenmod, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, remove as removemod, run, setup as setupmod, steam, steamlive
+from . import art, companion as compmod, eden as edenmod, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, remove as removemod, run, setup as setupmod, steam, steamlive
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -80,6 +80,7 @@ class Backend(QObject):
         self._launch_on = False
         self._launch_appid = None
         self._sgdb = False
+        self._second = compmod.second_screen()
         self._ready = None   # the title ID of the game a Prepare just made ready: the task screen offers Launch and Change Artwork
         self._restart = False   # the last Steam sync wrote shortcuts.vdf, which Steam shows after a restart
         self._relaunch = False   # an update changed this manager's code: the task screen counts down to its restart
@@ -127,6 +128,11 @@ class Backend(QObject):
 
     @Property(bool, notify=launchChanged)
     def artworkOffered(self): return self._ready is not None and self._sgdb
+
+    @Property(bool, constant=True)
+    def hasSecondScreen(self):
+        """A second screen for companions: games offer Companion only then"""
+        return self._second
 
     @Property(bool, notify=gamesChanged)
     def hasSgdb(self):

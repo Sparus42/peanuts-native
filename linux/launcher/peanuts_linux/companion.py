@@ -24,6 +24,28 @@ class CompanionError(Exception):
     pass
 
 
+PANEL = re.compile(r'^card\d+-(DSI|eDP)-\d+$')   # a built-in panel's DRM connector (an external display is DP or HDMI)
+
+
+def second_screen(drm=Path('/sys/class/drm'), run_dir=None):
+    """Whether this handheld has a second built-in screen for a companion: ArmadaOS's bottom screen is up ($XDG_RUNTIME_DIR/armada-bottom-env, as the
+    host finds it), or two built-in panels are connected (Desktop Mode, or before Game Mode brought the bottom screen up)"""
+    run_dir = run_dir if run_dir is not None else os.environ.get('XDG_RUNTIME_DIR', '')
+    if run_dir and os.access(Path(run_dir) / 'armada-bottom-env', os.R_OK):
+        return True
+    panels = 0
+    try:
+        for c in drm.iterdir():
+            if PANEL.match(c.name):
+                try:
+                    panels += (c / 'status').read_text().strip() == 'connected'
+                except OSError:
+                    pass
+    except OSError:
+        return False
+    return panels >= 2
+
+
 def _get(url):
     req = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'peanuts-linux'})
     with urllib.request.urlopen(req, timeout=60) as r:

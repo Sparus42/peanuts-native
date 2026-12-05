@@ -10,8 +10,8 @@
 //
 // It does what dev.peanuts.CompanionPresentation does on Android: polls nxhost_peanuts_frame at 30 Hz (which also keeps the page "shown" for the runtime), draws
 // each new frame, and sends every finger to nxhost_peanuts_touch. The buffer is the frame's size (the package's canvas, 1240 x 1080 unless it says otherwise) and
-// the compositor scales it to the panel; the panel's own size (the toplevel's configure, else the frame's) goes to nxhost_peanuts_panel, and touches are scaled
-// from the buffer to it. When the display goes away (the bottom gamescope restarts, the session changes) the page hides and connects again a second later.
+// the compositor scales it to the panel; the panel's own size (the toplevel's configure, else the frame's) goes to nxhost_peanuts_panel, and touches are mapped
+// from the buffer to it (touch_send). When the display goes away (the bottom gamescope restarts, the session changes) the page hides and connects again a second later.
 #include "peanuts.h"
 #include "xdg-shell-client-protocol.h"
 #include <errno.h>
@@ -112,9 +112,15 @@ static void panel_note(page_t *p) {
     int w = p->cfg_w > 0 ? p->cfg_w : p->fw, h = p->cfg_h > 0 ? p->cfg_h : p->fh;
     if (w > 0 && h > 0 && (w != p->panel_w || h != p->panel_h)) { p->panel_w = w; p->panel_h = h; nxhost_peanuts_panel(w, h); }
 }
+// Surface pixels are buffer pixels (no scale, no viewport), so a finger is at frame pixel (f->x, f->y) however the compositor shows the buffer. The runtime
+// takes panel pixels and maps them to the frame as a view of the panel's size would show it: the frame fitted and centred, with bars where the shapes differ
+// (FitCompanion; dev.peanuts.CompanionPage draws it that way on Android). So the point goes back through that fit: on a panel of the frame's own shape (the
+// AYN Thor's 1240 x 1080) that is a plain scale, on another (the Retroid Pocket Duo's 4:3 bottom screen) the bars are added
 static void touch_send(page_t *p, finger_t *f) {
     if (p->fw <= 0 || p->fh <= 0 || p->panel_w <= 0) return;
-    double x = f->x * p->panel_w / p->fw, y = f->y * p->panel_h / p->fh;   // surface pixels are buffer pixels (no scale, no viewport)
+    double sx = (double)p->panel_w / p->fw, sy = (double)p->panel_h / p->fh, s = sx < sy ? sx : sy;
+    double dw = (double)(long)(p->fw * s + 0.5), dh = (double)(long)(p->fh * s + 0.5);   // as CompanionPage: Math.round
+    double x = (long)((p->panel_w - dw) / 2) + f->x * dw / p->fw, y = (long)((p->panel_h - dh) / 2) + f->y * dh / p->fh;
     x = x < 0 ? 0 : x > p->panel_w - 1 ? p->panel_w - 1 : x;
     y = y < 0 ? 0 : y > p->panel_h - 1 ? p->panel_h - 1 : y;
     nxhost_peanuts_touch(f->id, (float)x, (float)y, f->down);
