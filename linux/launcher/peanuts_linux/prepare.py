@@ -379,8 +379,10 @@ def _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_upd
             except modsmod.ModError as e:
                 log(f'[RED] build with mods: {e}')
                 how += f'; the build with its code mods failed: {e}'
-    if companion:
-        from . import companion as comp
+    from . import companion as comp
+    if companion and not comp.second_screen():
+        log('no second screen here: the game gets no companion')
+    elif companion:
         try:
             comp.install(tid, dirs, log)
         except Exception as e:   # a companion never stops a game from being prepared

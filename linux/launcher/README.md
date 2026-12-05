@@ -91,7 +91,7 @@ container images. Game folders and Lepton are never touched.
 |---|---|
 | `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
-| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
+| `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion (only on a handheld with a second screen). `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
 | `peanuts mods <title ID> [list \| add <folder, .zip or .pchtxt> \| on \| off \| up \| down \| remove <mod> \| build]` | a game's mods ([Mods](#mods)): `build` makes the build with the code mods that are on |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |

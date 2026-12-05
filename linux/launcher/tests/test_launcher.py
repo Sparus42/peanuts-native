@@ -678,6 +678,26 @@ class TestPrepare(unittest.TestCase):
             self.assertEqual(companion.module_target(t, '010055d009f78000'), 'dsmod-fe3h')
             self.assertIsNone(companion.module_target(t, '0100000000020000'))
 
+    def test_second_screen(self):
+        from peanuts_linux import companion
+        with tempfile.TemporaryDirectory() as t:
+            drm, run_dir = Path(t) / 'drm', Path(t) / 'run'
+            run_dir.mkdir()
+
+            def conn(name, status):
+                (drm / name).mkdir(parents=True)
+                (drm / name / 'status').write_text(status + '\n')
+            conn('card1-DSI-1', 'connected')
+            conn('card1-DP-1', 'connected')   # an external display is not a second screen
+            conn('card1-Writeback-1', 'unknown')
+            self.assertFalse(companion.second_screen(drm, str(run_dir)))
+            (run_dir / 'armada-bottom-env').write_text('WAYLAND_DISPLAY=gamescope-secondary\n')   # ArmadaOS's bottom screen is up
+            self.assertTrue(companion.second_screen(drm, str(run_dir)))
+            (run_dir / 'armada-bottom-env').unlink()
+            conn('card1-DSI-2', 'connected')   # the AYN Thor's two panels
+            self.assertTrue(companion.second_screen(drm, str(run_dir)))
+            self.assertFalse(companion.second_screen(Path(t) / 'none', ''))
+
 
 class TestHost(unittest.TestCase):
     def test_pairs_and_profiles(self):
