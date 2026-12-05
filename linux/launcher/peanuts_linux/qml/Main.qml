@@ -390,81 +390,85 @@ ApplicationWindow {
     Component {
         id: gamePage
         FocusScope {
+            focus: true
             property var game
             // the game's entry as it is now (refreshed after a task)
             property var live: {
                 for (var i = 0; i < backend.games.length; i++) if (backend.games[i].title_id === game.title_id) return backend.games[i]
                 return game
             }
+            // an update the profile has no build for: Prepare leaves it out unless the player chooses to try it
+            property bool asksUpdate: live.action !== "" && !!live.unknown_update
+            property bool tryUpdate: false
+            property bool built: live.state === "ready"
+            // the main thing first (Launch once it is built, else what makes it playable); then its settings; then the rarer tasks
+            property var rows: {
+                var top = [], set = [], more = []
+                var main = live.action === "" ? [] : [{ id: "prepare", title: live.action, primary: !built,
+                    help: live.action.indexOf("Lepton") >= 0 ? "Copies the game's pack from the Peanuts Android app in Lepton."
+                          : built ? "Builds the game's pack and shaders again (a few minutes)." : "Builds what the game needs to run (a few minutes, longer the first time)." }]
+                if (asksUpdate) main.push({ id: "update", title: "Update " + live.unknown_update, value: tryUpdate ? "Try it (untested)" : "Leave it out",
+                    tone: tryUpdate ? "warn" : "",
+                    help: "Newer than this game's profile. Left out, the game runs as the newest update the profile knows; tried, it often works, but is untested." })
+                if (built && live.in_steam) top.push({ id: "launch", title: "Launch", primary: true, help: "Starts it from Steam; this manager closes." })
+                if (!built) top = top.concat(main)
+                if (live.in_steam && backend.hasSgdb) top.push({ id: "art", title: "Change artwork", help: "Choose its pictures from SteamGridDB, in Steam's overlay." })
+                set.push({ id: "steam", title: "In Steam", value: live.steam ? "On" : "Off", tone: live.steam ? "good" : "",
+                           help: "Whether the game has its own entry in Steam's library." })
+                set.push({ id: "mode", title: "Mode", value: live.mode === "docked" ? "Docked" : "Handheld",
+                           help: live.mode === "docked" ? "Plays as a docked Switch: sharper where a game renders more when docked, but no touchscreen." : "Plays as a handheld Switch, with the touchscreen." })
+                if (live.profile) set.push({ id: "mods", title: "Mods", opens: true, value: live.mods ? live.mods_on + " of " + live.mods + " on" : "None",
+                                             tone: live.mods_on ? "good" : "" })
+                if (built) more = more.concat(main)
+                if (live.state === "ready" || live.state === "needs-mod-build")
+                    more.push({ id: "companion", title: "Companion", value: "Install or update", help: "The Eden Duo companion for the bottom screen, if the game has one." })
+                more.push({ id: "log", title: "Last log", opens: true })
+                if (live.removable && !backend.busy) more.push({ id: "remove", title: "Remove", opens: true, help: "Its saves always stay." })
+                function g(list, name) { return list.map(function (r) { return Object.assign({ group: name }, r) }) }
+                return g(top, "").concat(g(set, "Settings"), g(more, "Manage"))
+            }
+            function act(r) {
+                if (r.id === "launch") backend.launch(live.title_id)
+                else if (r.id === "art") backend.changeArtwork(live.title_id)
+                else if (r.id === "prepare") { backend.prepareWith(live.title_id, asksUpdate && tryUpdate); if (backend.busy) stack.push(taskPage) }
+                else if (r.id === "update") tryUpdate = !tryUpdate
+                else if (r.id === "steam") { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
+                else if (r.id === "mode") backend.setMode(live.title_id, live.mode === "docked" ? "handheld" : "docked")
+                else if (r.id === "mods") stack.push(modsPage, { game: live })
+                else if (r.id === "companion") { backend.updateCompanion(live.title_id); stack.push(taskPage) }
+                else if (r.id === "log") stack.push(logPage, { title: live.name, body: backend.lastLog(live.title_id) })
+                else if (r.id === "remove") stack.push(removePage, { game: live, info: backend.removeInfo(live.title_id) })
+            }
             Keys.onEscapePressed: stack.pop()
+            StackView.onActivated: rowList.forceActiveFocus()
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: theme.pad * 2
-                spacing: theme.pad * 2
+                anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 1.5
                 Image {
-                    Layout.preferredWidth: Math.min(parent.height * 0.6, parent.width * 0.35)
+                    Layout.preferredWidth: Math.min(parent.height * 0.55, parent.width * 0.3)
                     Layout.preferredHeight: Layout.preferredWidth
                     Layout.alignment: Qt.AlignTop
                     source: live.icon
                     fillMode: Image.PreserveAspectFit
                 }
                 ColumnLayout {
-                    id: info
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: theme.pad * 0.6
-                    Label { text: live.name; color: theme.text; font.pixelSize: theme.font * 1.6; font.bold: true
-                            Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                    Label { text: live.title_id; color: theme.dim; font.pixelSize: theme.font * 0.75 }
-                    Label { text: live.state_text; color: stateColor(live.state); font.pixelSize: theme.font * 1.1; font.bold: true }
+                    spacing: theme.pad * 0.4
+                    Label { text: live.name; color: theme.text; font.pixelSize: theme.font * 1.5; font.bold: true
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                    RowLayout {
+                        spacing: theme.pad * 0.6
+                        Label { text: live.state_text; color: stateColor(live.state); font.pixelSize: theme.font * 0.95; font.bold: true }
+                        Label { text: live.title_id; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+                    }
                     Label { text: live.note; visible: live.note !== ""; color: theme.dim; font.pixelSize: theme.font * 0.8
                             Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                    // an update the profile has no build for: the player chooses whether Prepare leaves it out or tries it
-                    property bool asksUpdate: live.action !== "" && !!live.unknown_update
-                    Label { visible: info.asksUpdate; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.8
-                            text: "Your update " + live.unknown_update + " is newer than this game's profile. Prepare can leave it out (the game runs as the "
-                                  + "newest update the profile knows), or try building with it: that often works, but is untested." }
-                    Item { Layout.preferredHeight: theme.pad }
-                    ColumnLayout {
-                        id: buttons
-                        spacing: theme.pad / 2
-                        // a built game in Steam: start it, or (with the SteamGridDB Decky plugin) choose its artwork in Steam's overlay
-                        PButton { id: bPlay; visible: live.state === "ready" && live.in_steam; text: "Launch"; focus: visible
-                                  onActivated: backend.launch(live.title_id)
-                                  KeyNavigation.down: bArt.visible ? bArt : bMain.visible ? bMain : bSteam }
-                        PButton { id: bArt; visible: live.in_steam && backend.hasSgdb; text: "Change Artwork"; focus: visible && !bPlay.visible
-                                  onActivated: backend.changeArtwork(live.title_id)
-                                  KeyNavigation.up: bPlay.visible ? bPlay : null; KeyNavigation.down: bMain.visible ? bMain : bSteam }
-                        PButton { id: bMain; visible: live.action !== ""; text: live.action + (info.asksUpdate ? " (leave out " + live.unknown_update + ")" : "")
-                                  focus: visible && !bPlay.visible && !bArt.visible
-                                  onActivated: { backend.prepareWith(live.title_id, false); if (backend.busy) stack.push(taskPage) }
-                                  KeyNavigation.up: bArt.visible ? bArt : bPlay.visible ? bPlay : null
-                                  KeyNavigation.down: bTry.visible ? bTry : bSteam }
-                        PButton { id: bTry; visible: info.asksUpdate; text: live.action + " with " + live.unknown_update + " (untested)"
-                                  onActivated: { backend.prepareWith(live.title_id, true); if (backend.busy) stack.push(taskPage) }
-                                  KeyNavigation.up: bMain; KeyNavigation.down: bSteam }
-                        PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible && !bPlay.visible && !bArt.visible
-                                  onActivated: { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
-                                  KeyNavigation.up: bTry.visible ? bTry : bMain.visible ? bMain : bArt.visible ? bArt : bPlay.visible ? bPlay : null; KeyNavigation.down: bMode }
-                        PButton { id: bMode; text: live.mode === "docked" ? "Mode: Docked (no touchscreen)" : "Mode: Handheld"
-                                  onActivated: backend.setMode(live.title_id, live.mode === "docked" ? "handheld" : "docked")
-                                  KeyNavigation.up: bSteam; KeyNavigation.down: bMods.visible ? bMods : bComp.visible ? bComp : bLog }
-                        PButton { id: bMods; visible: live.profile
-                                  text: "Mods" + (live.mods ? " (" + live.mods_on + " of " + live.mods + " on)" : "")
-                                  onActivated: stack.push(modsPage, { game: live })
-                                  KeyNavigation.up: bMode; KeyNavigation.down: bComp.visible ? bComp : bLog }
-                        PButton { id: bComp; text: "Install or update the companion"; visible: live.state === "ready" || live.state === "needs-mod-build"
-                                  onActivated: { backend.updateCompanion(live.title_id); stack.push(taskPage) }
-                                  KeyNavigation.up: bMods.visible ? bMods : bMode; KeyNavigation.down: bLog }
-                        PButton { id: bLog; text: "Last log"; onActivated: stack.push(logPage, { title: live.name, body: backend.lastLog(live.title_id) })
-                                  KeyNavigation.up: bComp.visible ? bComp : bMods.visible ? bMods : bMode; KeyNavigation.down: bRemove.visible ? bRemove : bBack }
-                        PButton { id: bRemove; visible: live.removable && !backend.busy; text: "Remove\u2026"
-                                  onActivated: stack.push(removePage, { game: live, info: backend.removeInfo(live.title_id) })
-                                  KeyNavigation.up: bLog; KeyNavigation.down: bBack }
-                        PButton { id: bBack; text: "Back"; onActivated: stack.pop(); KeyNavigation.up: bRemove.visible ? bRemove : bLog }
-                    }
-                    Item { Layout.fillHeight: true }
-                    Label { Layout.fillWidth: true; text: backend.message; color: theme.dim; font.pixelSize: theme.font * 0.75; wrapMode: Text.WordWrap }
+                    PRows { id: rowList; Layout.fillWidth: true; Layout.fillHeight: true; Layout.topMargin: theme.pad * 0.4
+                            ui: theme; focus: true; model: rows; onPicked: (r) => act(r) }
+                    Label { Layout.fillWidth: true; text: backend.message || "A: choose   B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75
+                            elide: Text.ElideRight }
                 }
             }
         }
