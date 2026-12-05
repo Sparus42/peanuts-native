@@ -28,11 +28,28 @@ def ensure_image(log=print):
     podman = shutil.which('podman')
     if not podman:
         raise HostError('podman is not installed')
+    _pause_outside_steam(podman)
     img = image()
     if subprocess.run([podman, 'image', 'exists', img]).returncode:
         log(f'making the build image {img} (once; downloads Fedora packages)')
         _run([podman, 'build', '-t', img, '-f', str(CONTAINERFILE), str(CONTAINERFILE.parent)], log)
     return podman, img
+
+
+def _pause_outside_steam(podman):
+    """Rootless podman's first call after boot leaves a pause process (catatonit) running, which the nearest subreaper adopts. Under Steam
+    that is the reaper of the manager's launch, which then waits on it forever: Steam shows the manager as running after it quits. So when
+    there is no pause process yet, the first podman call runs from systemd's user manager (outside Steam's tree) and the pause process stays there"""
+    pid = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'libpod' / 'tmp' / 'pause.pid'
+    try:
+        if Path(f'/proc/{int(pid.read_text().strip())}').exists():
+            return
+    except (OSError, ValueError):
+        pass
+    if shutil.which('systemd-run'):
+        subprocess.run(['systemd-run', '--user', '--quiet', '--collect', '--wait', podman, 'info'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 HEX16 = re.compile(r'^[0-9a-fA-F]{16}$')
 
 
