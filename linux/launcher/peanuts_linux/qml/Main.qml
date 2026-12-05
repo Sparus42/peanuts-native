@@ -86,6 +86,13 @@ ApplicationWindow {
                                   KeyNavigation.left: bRestart.visible ? bRestart : bSync; KeyNavigation.down: grid }
                     }
                 }
+                Label {
+                    // a checkout moved to another commit (a branch switch, say) still runs the host built for the old one, which lacks newer profiles
+                    Layout.fillWidth: true
+                    visible: backend.setup.host !== undefined && backend.setup.host !== "" && backend.setup.host !== backend.setup.checkout
+                    text: "Host build does not match source."
+                    color: theme.warn; font.pixelSize: theme.font * 0.8
+                }
 
                 GridView {
                     id: grid
@@ -199,7 +206,7 @@ ApplicationWindow {
                 { id: "host", title: "4. Get Peanuts",
                   status: st.host ? "Ready: " + st.version + (st.host !== st.checkout ? " (the host is " + st.host + ": get it again or Update Peanuts)" : "")
                                   : (st.channel !== "main" ? "Not downloaded yet" : (st.podman ? "Not built yet (takes a few minutes the first time)" : "podman is missing: it is needed to build")),
-                  tone: st.host ? "good" : (st.channel !== "main" || st.podman ? "warn" : "bad"),
+                  tone: st.host ? (st.host !== st.checkout ? "warn" : "good") : (st.channel !== "main" || st.podman ? "warn" : "bad"),
                   help: st.channel !== "main" ? "Downloads the program that runs games, prebuilt for this release." : "Builds the program that runs games from main, in a container (downloads Fedora packages the first time)." },
                 { id: "lepton", title: "5. Lepton (optional)",
                   status: st.lepton ? "Found: " + st.lepton + (st.lepton_packs ? "  ·  " + st.lepton_packs + " packs to import" : "")
