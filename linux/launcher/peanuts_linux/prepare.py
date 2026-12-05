@@ -169,6 +169,15 @@ def _container_build(game, settings, dirs, log, jobs, out, pack_args=(), env=Non
     return p
 
 
+def container_run(dirs, script, log=print, jobs=None):
+    """Runs a bash script in the build container: this checkout at /src, the data folder at /data. HostError when it fails"""
+    from . import host as hostmod
+    from .paths import REPO
+    podman, img = hostmod.ensure_image(log)
+    hostmod._run([podman, 'run', '--rm', '--security-opt', 'label=disable', '-e', f'J={jobs or 8}', '-v', f'{REPO}:/src', '-v', f'{dirs.root}:/data',
+                  img, 'bash', '-c', script], log)
+
+
 def build_pack(game, settings, dirs, log=print, jobs=None, try_updates=False):
     """Builds the game's pack on this device in the build container (_container_build). A game that compiles some shaders at run time with its own GLSLC
     (Fire Emblem: Three Houses) gets them first: a pack without shaders, booted hidden in the host until it has compiled them (capture_glslc), as the
@@ -372,12 +381,11 @@ def _prepare(game, settings, dirs, lepton, log, source, companion, jobs, try_upd
         build_pack(game, settings, dirs, log, jobs, try_updates)
         how = 'built'
         from . import mods as modsmod
-        if modsmod.code_mods(modsmod.listing(dirs, tid)):   # the build with the code mods that are on follows the game's own
+        if modsmod.listing(dirs, tid):   # the build with the code mods that are on, and the shaders the mods bring, follow the game's own
             try:
-                modsmod.build_variant(game, settings, dirs, log, jobs)
-                how += ', with its code mods too'
-            except modsmod.ModError as e:
-                log(f'[RED] build with mods: {e}')
+                how += '; ' + modsmod.bring_up_to_date(game, settings, dirs, log, jobs)
+            except Exception as e:   # noqa: BLE001 -- the game's own pack is ready: the mods' step failing does not undo it
+                log(f'[RED] mods: {e}')
                 how += f'; the build with its code mods failed: {e}'
     if companion:
         from . import companion as comp

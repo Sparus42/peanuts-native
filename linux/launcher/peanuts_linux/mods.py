@@ -1,11 +1,15 @@
 """A game's mods, as the Android app has them (android/app's dev.peanuts.mods ModStore, ModImporter and ModRuntime, and dev.peanuts.build.ModBuild and
 ModdedBuild), so a mod behaves the same on both:
 
-- A mod is a folder <data>/mods/<title ID>/<name>/ with any of romfs/, exefs/, exefs_patches/<set>/ and cheats/, and a mod.json with the same five fields
+- A mod is a folder <data>/mods/<title ID>/<name>/ with any of romfs/, exefs/, exefs_patches/<set>/, cheats/, aoc/<add-on index>/romfs/ (files for one of
+  the game's add-ons) and sdcard/ (what its code reads from the SD card: what a console's zip has beside atmosphere/), and a mod.json with the same five fields
   Android writes (name, version, enabled, order, kind). A folder put there by hand without a mod.json counts too (on, in name order).
 - Files mods (romfs, cheats) apply at play time: the host reads the romfs folders of the mods that are on over the game's own (DM_ROMFS_OVERLAY, the first
-  folder that has a file wins), so a lower order wins.
-- Code mods (exefs modules, IPS/IPS32 patches, and yuzu/Eden .pchtxt patches, which are made into IPS32 here) need a build with mods: the game's pack built
+  folder that has a file wins), so a lower order wins. Their add-on files (DM_AOC_OVERLAY_<index>) and SD card files (DM_SDCARD_OVERLAY, over the game's own
+  sdcard folder, DM_SDCARD) apply the same way, and so do the shaders their files bring, translated once per mod and shader version
+  (dm/peanuts/mods/mod_shaders.py, DM_VK_SHLIB_MODS).
+- Code mods (exefs modules, IPS/IPS32 patches, yuzu/Eden .pchtxt patches, which are made into IPS32 here, and .nro plugins among the SD card files or in
+  romfs/skyline/plugins, --mod-nro) need a build with mods: the game's pack built
   again with them (scripts/pack_android.py --modules/--mod-exefs/--mod-patches) into a pack of its own, packs/<title ID>-mod-<hash>, so the game's own pack
   stays and turning the mods off needs no build. While code mods are on the game starts only with that build: on Android a code mod's save played without
   its code was written over before the first picture (ModdedBuild.waitText), so a code mod's files also apply only with its build (ModStore.contributing).
@@ -15,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import tempfile
@@ -25,6 +30,7 @@ from . import pack as packmod
 
 KIND_FILES, KIND_CODE = 'files', 'code'
 PARTS = ('romfs', 'exefs', 'exefs_patches', 'cheats')
+ALL_PARTS = PARTS + ('aoc', 'sdcard')
 # the modules a mod's exefs/ can replace or add (dev.peanuts.build.ModBuild.KNOWN_MODULE_NAMES), in the order Horizon's loader maps them (dm/tools/xmod.py)
 CONSOLE_ORDER = ('rtld', 'main', 'subsdk0', 'subsdk1', 'subsdk2', 'subsdk3', 'subsdk4', 'subsdk5', 'subsdk6', 'subsdk7', 'subsdk8', 'subsdk9', 'sdk')
 MODULES_CAP = 8   # the generic host's module slots (dm/peanuts/profile/profile_rt.h DM_PROFILE_MODULES_CAP)
@@ -59,6 +65,25 @@ def _files(d, test):
         return []
 
 
+def _nros(d):
+    """The .nro files under d, in name order"""
+    out = []
+    try:
+        kids = sorted(d.iterdir())
+    except OSError:
+        return out
+    for k in kids:
+        if k.is_dir():
+            out += _nros(k)
+        elif k.name.lower().endswith('.nro'):
+            out.append(k)
+    return out
+
+
+def _has_files(d):
+    return any(fns for _, _, fns in os.walk(d))
+
+
 def _patch_sets(d):
     """The folders under exefs_patches/ that hold .ips/.ips32 files"""
     try:
@@ -76,6 +101,8 @@ class Mod:
     exefs = property(lambda self: self.dir / 'exefs')
     exefs_patches = property(lambda self: self.dir / 'exefs_patches')
     cheats = property(lambda self: self.dir / 'cheats')
+    aoc = property(lambda self: self.dir / 'aoc')
+    sdcard = property(lambda self: self.dir / 'sdcard')
 
     @property
     def folder(self): return self.dir.name
@@ -90,7 +117,35 @@ class Mod:
         """Where its IPS patches are: each exefs_patches/<set>/, and exefs/ itself when it holds .ips files (the emulators' layout)"""
         return _patch_sets(self.exefs_patches) + ([self.exefs] if _files(self.exefs, is_ips) else [])
 
-    def has_code(self): return bool(self.modules() or self.patch_dirs() or self.pchtxts())
+    def nros(self):
+        """The plugins its code loads at run time with nn::ro (ModStore.Mod.nros), which the build with mods rewrites: every .nro among its SD card files but
+        those in switch/ (homebrew apps), then those in romfs/skyline/plugins (Skyline's)"""
+        out = []
+        try:
+            top = sorted(self.sdcard.iterdir())
+        except OSError:
+            top = []
+        for k in top:
+            if k.is_dir():
+                if k.name.lower() != 'switch':
+                    out += _nros(k)
+            elif k.name.lower().endswith('.nro'):
+                out.append(k)
+        return out + _nros(self.romfs / 'skyline' / 'plugins')
+
+    def has_code(self): return bool(self.modules() or self.patch_dirs() or self.pchtxts() or self.nros())
+
+    def add_on_romfs(self, index): return self.aoc / str(index) / 'romfs'
+
+    def add_ons(self):
+        """The indexes of the add-ons it has files for, ascending"""
+        try:
+            names = [k.name for k in self.aoc.iterdir()]
+        except OSError:
+            return []
+        return sorted(int(n) for n in names if re.fullmatch(r'[1-9][0-9]{0,3}', n) and _nonempty(self.add_on_romfs(int(n))))
+
+    def has_sdcard(self): return _nonempty(self.sdcard)
 
     def has_romfs(self): return _nonempty(self.romfs)
 
@@ -98,7 +153,8 @@ class Mod:
 
     def to_json(self):
         return {'folder': self.folder, 'name': self.name, 'version': self.version, 'enabled': self.enabled, 'order': self.order, 'kind': self.kind,
-                'romfs': self.has_romfs(), 'cheats': self.has_cheats(), 'code': self.kind == KIND_CODE}
+                'romfs': self.has_romfs(), 'cheats': self.has_cheats(), 'code': self.kind == KIND_CODE, 'addons': self.add_ons(),
+                'sdcard': self.has_sdcard()}
 
 
 def _read(m):
@@ -131,7 +187,7 @@ def listing(dirs, tid):
         m = Mod(k)
         if _read(m):
             out.append(m)
-        elif any((k / p).is_dir() for p in PARTS):
+        elif any((k / p).is_dir() for p in ALL_PARTS):
             m.order = 1 << 30
             loose.append(m)
         else:
@@ -208,13 +264,21 @@ class Layout:
     def __init__(self, base=None, name=None):
         self.romfs = self.exefs = self.exefs_patches = self.cheats = None
         self.name = name
+        self.add_ons = {}   # add-on index -> its romfs folder
+        self.sdcard = []    # SD card folders (beside atmosphere/)
         if base is not None:
             for p in PARTS:
                 setattr(self, p, base / p)
 
 
+def _own_add_ons(d):
+    """{index: romfs folder} of a mod folder in Peanuts' own layout (aoc/<index>/romfs)"""
+    return {int(k.name): k / 'romfs' for k in _subdirs(d / 'aoc') if re.fullmatch(r'[1-9][0-9]{0,3}', k.name) and (k / 'romfs').is_dir()}
+
+
 def _has_part(d):
-    return (d / 'romfs').is_dir() or _nonempty(d / 'exefs') or _nonempty(d / 'cheats') or bool(_patch_sets(d / 'exefs_patches'))
+    return ((d / 'romfs').is_dir() or _nonempty(d / 'exefs') or _nonempty(d / 'cheats') or bool(_patch_sets(d / 'exefs_patches'))
+            or bool(_own_add_ons(d)) or bool(sdcard_folders(d / 'sdcard')))
 
 
 def _subdirs(d):
@@ -225,6 +289,36 @@ def _subdirs(d):
 
 
 GENERIC = ('load', 'mods', 'mod', 'contents', 'atmosphere', 'romfs', 'exefs')
+
+
+def add_on_index(name, tid):
+    """The index of the game's add-on that a folder name is the title ID of, or 0 (ModImporter.addOnIndex): an add-on's ID is the game's with 0x1000 added
+    to its last four hex digits and its index in the last three (Fire Emblem: Three Houses 010055D009F78000, its add-on 2 010055D009F79002)"""
+    if not HEX16.match(name) or not HEX16.match(tid):
+        return 0
+    v, base = int(name, 16), int(tid, 16)
+    return v & 0xFFF if (v & ~0xFFF) == (base & ~0xFFF) + 0x1000 else 0
+
+
+def _add_ons(kids, tid):
+    """({index: romfs folder}, a mod name) of the add-on folders among kids: <add-on ID>/romfs, or <add-on ID>/<mod>/romfs (yuzu, Ryujinx)"""
+    out, name = {}, None
+    for k in kids:
+        i = add_on_index(k.name, tid)
+        if not i:
+            continue
+        if (k / 'romfs').is_dir():
+            out[i] = k / 'romfs'
+            continue
+        sub = [s for s in _subdirs(k) if (s / 'romfs').is_dir()]
+        if len(sub) == 1:
+            out[i], name = sub[0] / 'romfs', sub[0].name
+    return out, name
+
+
+def sdcard_folders(top):
+    """An SD card's root folders but atmosphere/, each with a file in it: what a mod's code reads from the card (Cobalt's engage/mods/ for Fire Emblem Engage)"""
+    return [k for k in _subdirs(top) if k.name.lower() != 'atmosphere' and _has_files(k)]
 
 
 def detect(top, tid, depth=0):
@@ -238,22 +332,28 @@ def detect(top, tid, depth=0):
     if atm.is_dir():
         ids = [k for k in _subdirs(atm / 'contents') if HEX16.match(k.name)]
         mine = [k for k in ids if k.name.upper() == tid]
-        if mine:
-            lay = Layout(mine[0])
-            lay.exefs_patches = atm / 'exefs_patches'
+        adds, _ = _add_ons(ids, tid)
+        card = sdcard_folders(top) if atm != top else []   # the SD card's other folders: not when the atmosphere folder itself was picked
+        if mine or adds:
+            lay = Layout(mine[0]) if mine else Layout()
+            lay.exefs_patches, lay.add_ons, lay.sdcard = atm / 'exefs_patches', adds, card
             return lay
         if ids:
             raise ModError(f'This mod is for another game (title ID {ids[0].name.upper()}), not this one ({tid}). Not installed.')
         if _patch_sets(atm / 'exefs_patches'):
             lay = Layout()
-            lay.exefs_patches = atm / 'exefs_patches'
+            lay.exefs_patches, lay.sdcard = atm / 'exefs_patches', card
             return lay
     if _has_part(top):
         own = depth > 0 and not HEX16.match(top.name) and top.name.lower() not in GENERIC
-        return Layout(top, top.name if own else None)
+        lay = Layout(top, top.name if own else None)
+        lay.add_ons = {**_add_ons(_subdirs(top), tid)[0], **_own_add_ons(top)}
+        lay.sdcard = sdcard_folders(top / 'sdcard')
+        return lay
     kids = _subdirs(top)
-    ids = [k for k in kids if HEX16.match(k.name)]
-    if ids and not any(k.name.upper() == tid for k in ids):
+    adds, add_name = _add_ons(kids, tid)
+    ids = [k for k in kids if HEX16.match(k.name) and not add_on_index(k.name, tid)]
+    if ids and not adds and not any(k.name.upper() == tid for k in ids):
         raise ModError(f'This mod is for another game (title ID {ids[0].name.upper()}), not this one ({tid}). Not installed.')
     found = [(k, lay) for k in kids if (not HEX16.match(k.name) or k.name.upper() == tid) and (lay := detect(k, tid, depth + 1)) is not None]
     if len(found) == 1:
@@ -261,6 +361,15 @@ def detect(top, tid, depth=0):
         k = found[0][0]
         if lay.name is None and depth > 0 and not HEX16.match(k.name) and k.name.lower() not in GENERIC:
             lay.name = k.name
+        lay.add_ons = {**adds, **lay.add_ons}
+        return lay
+    if not found and adds:   # files for the game's add-ons alone
+        lay = Layout(name=add_name)
+        lay.add_ons = adds
+        return lay
+    if not found and depth == 0 and (card := sdcard_folders(top)):
+        lay = Layout()   # no game folder at all, only an SD card's root: a mod for a mod with code (Cobalt's mods: engage/mods/<name>/)
+        lay.sdcard = card
         return lay
     if len(found) > 1:
         raise ModError('This holds several mods (' + ', '.join(k.name for k, _ in found[:6]) + '): install the one you want by choosing its own folder'
@@ -403,7 +512,7 @@ def install(dirs, tid, src, pack=None, log=print):
             raise ModError(f'{src.name}: a mod is a folder, a .zip or a .pchtxt file (unpack .7z and .rar files first)')
         lay = detect(top, tid)
         if lay is None:
-            raise ModError('No romfs, exefs, exefs_patches or cheats folder found. Choose the mod\'s own folder (the one with romfs/ or exefs/ in it), '
+            raise ModError('No romfs, exefs, exefs_patches or cheats folder found, and no files for the game\'s add-ons. Choose the mod\'s own folder (the one with romfs/ or exefs/ in it), '
                            'an Atmosphère-layout folder (atmosphere/contents/' + tid + '/...), or its .zip')
         npdm = npdm_title_id(lay.exefs / 'main.npdm') if lay.exefs else None
         if npdm and npdm != tid:
@@ -427,7 +536,13 @@ def install(dirs, tid, src, pack=None, log=print):
                         _copy(st, dest / part / st.name, moved, log)
                 else:
                     _copy(s, dest / part, moved, log)
-            if not any((dest / p).exists() for p in PARTS):
+            for i, s in sorted(lay.add_ons.items()):
+                (dest / 'aoc' / str(i)).mkdir(parents=True, exist_ok=True)
+                _copy(s, dest / 'aoc' / str(i) / 'romfs', moved, log)
+            for s in lay.sdcard:
+                (dest / 'sdcard').mkdir(exist_ok=True)
+                _copy(s, dest / 'sdcard' / s.name, moved, log)
+            if not any((dest / p).exists() for p in ALL_PARTS):
                 raise ModError('The mod\'s folders are empty: nothing was installed')
             m = Mod(dest)
             m.name, m.enabled, m.order = name, True, len(listing(dirs, tid))
@@ -535,13 +650,86 @@ def romfs_overlay(mods):
     return ':'.join(str(m.romfs) for m in mods if m.enabled and m.has_romfs())
 
 
+def add_on_overlays(mods):
+    """{index: DM_AOC_OVERLAY_<index>'s value} for these mods' files for the game's add-ons, the first mod first (ModRuntime.addOnOverlayEnv)"""
+    out = {}
+    for m in mods:
+        if m.enabled:
+            for i in m.add_ons():
+                out.setdefault(i, []).append(str(m.add_on_romfs(i)))
+    return {i: ':'.join(v) for i, v in sorted(out.items())}
+
+
+def sdcard_overlay(mods):
+    """DM_SDCARD_OVERLAY's value: these mods' SD card folders, read before the game's own (DM_SDCARD), or ''"""
+    return ':'.join(str(m.sdcard) for m in mods if m.enabled and m.has_sdcard())
+
+
+def sdcard_dir(dirs, tid):
+    """The game's own SD card folder (DM_SDCARD): what it writes to the card"""
+    return dirs.root / 'sdcard' / tid.upper()
+
+
+# ---- the shaders a mod's files bring (android/SHADERS.md "Shaders a mod brings", dev.peanuts.mods.ModShaders) ----
+
+SHADER_LIB, SHADERS_NONE, SHADERS_FAILED = 'dmsh_vk.lib', 'none', 'failed'
+
+
+def shaders_dir(m, chain): return m.dir / 'shaders' / f'v-{chain}'
+
+
+def shader_lib(m, chain): return shaders_dir(m, chain) / SHADER_LIB
+
+
+def shaders_todo(mods, chain):
+    """The mods of a start whose files the tool has not looked at for this shader version (one it failed on is not asked again at this version)"""
+    d = lambda m: shaders_dir(m, chain)
+    return [m for m in mods if m.enabled and m.has_romfs() and not any((d(m) / n).is_file() for n in (SHADER_LIB, SHADERS_NONE, SHADERS_FAILED))]
+
+
+def shaders_env(mods, chain):
+    """DM_VK_SHLIB_MODS's value: the libraries of these mods' own shaders, the first mod first, or ''"""
+    return ':'.join(str(shader_lib(m, chain)) for m in mods if m.enabled and m.has_romfs() and shader_lib(m, chain).is_file())
+
+
+def translate_shaders(game, dirs, mods, pack, log=print, jobs=None):
+    """Translates the shaders the files of these mods bring that the game's library lacks (dm/peanuts/mods/mod_shaders.py in the build container), into each
+    mod's shaders/v-<version>/. pack: the one the game starts with, whose library they are compared with. A mod the tool fails on is marked, so it is not
+    tried again at this version. -> the names of the mods it failed on"""
+    from . import library, prepare
+    chain = library.chain_version()
+    todo = shaders_todo(mods, chain)
+    if not todo:
+        return []
+    p = pack
+    lib = p.dir / p.shaders if p is not None and p.shaders and (p.dir / p.shaders).is_file() else None
+    c = lambda x: '/data/' + Path(x).resolve().relative_to(dirs.root.resolve()).as_posix()
+    work = dirs.work / f'{game.title_id}-work'
+    work.mkdir(parents=True, exist_ok=True)
+    failed = []
+    for m in todo:
+        log(f'{m.name}: translating the shaders its files bring (once for each mod)')
+        q = shlex.quote
+        script = ('set -e; git config --global --add safe.directory /src; cd /src; export PATH=/opt/peanuts-env/bin:$PATH; '
+                  f'export DM_GAME={game.title_id} DMSH_VK_ZSTD_LEVEL=3 TMPDIR={q(c(work))} PN_MOD_SHADERS_WORK={q(c(work) + "/mod-shaders")}; '
+                  'XLATE="$(python peanuts/scripts/prepare_pc_translator.py)"; export XLATE; '
+                  f'python dm/peanuts/mods/mod_shaders.py {q(c(m.romfs))} {q(c(lib)) if lib else "-"} {q(c(m.dir / "shaders"))}')
+        try:
+            prepare.container_run(dirs, script, log, jobs)
+        except Exception as e:   # noqa: BLE001 -- one mod's failure is marked and said; the others still get theirs
+            log(f'[RED] {m.name}: its shaders could not be translated: {e}')
+            shaders_dir(m, chain).mkdir(parents=True, exist_ok=True)
+            (shaders_dir(m, chain) / SHADERS_FAILED).write_text(f'{e}\n')
+            failed.append(m.name)
+    return failed
+
+
 def _signature(m):
     """What the build with a code mod is made from: its code files' names, sizes and times"""
     h = hashlib.sha256()
-    for d in [m.exefs] + _patch_sets(m.exefs_patches):
-        for f in _files(d, lambda n: True):
-            st = f.stat()
-            h.update(f'{f.relative_to(m.dir).as_posix()}\0{st.st_size}\0{st.st_mtime_ns}\n'.encode())
+    for f in [f for d in [m.exefs] + _patch_sets(m.exefs_patches) for f in _files(d, lambda n: True)] + m.nros():
+        st = f.stat()
+        h.update(f'{f.relative_to(m.dir).as_posix()}\0{st.st_size}\0{st.st_mtime_ns}\n'.encode())
     return h.hexdigest()[:16]
 
 
@@ -568,12 +756,13 @@ def insert_in_console_order(modules, name):
 
 
 def plan(profile_modules, code):
-    """(modules, {module: the mod that supplies it}, the IPS patch folders, .pchtxt files) for a build with these code mods (ModBuild.compose: the first
-    mod to name a module wins it; an added module goes where the console loads it). ModError when it cannot be built"""
-    modules, source, patch_dirs, pchtxts = list(profile_modules), {}, [], []
+    """(modules, {module: the mod that supplies it}, the IPS patch folders, .pchtxt files, .nro plugins) for a build with these code mods (ModBuild.compose:
+    the first mod to name a module wins it; an added module goes where the console loads it). ModError when it cannot be built"""
+    modules, source, patch_dirs, pchtxts, nros = list(profile_modules), {}, [], [], []
     for m in code:
         patch_dirs += m.patch_dirs()
         pchtxts += [(m, f) for f in m.pchtxts()]
+        nros += m.nros()
         for name in m.modules():
             if name in source:
                 continue
@@ -583,9 +772,9 @@ def plan(profile_modules, code):
     if len(modules) > MODULES_CAP:
         raise ModError(f'The code mods that are on add too many parts of the game\'s code: {len(modules)} ({" ".join(modules)}), and Peanuts can load '
                        f'{MODULES_CAP}. Turn a mod off.')
-    if not source and not patch_dirs and not pchtxts:
-        raise ModError('The code mods that are on have no module (main, subsdk...) and no patch in them: nothing to build')
-    return modules, source, patch_dirs, pchtxts
+    if not source and not patch_dirs and not pchtxts and not nros:
+        raise ModError('The code mods that are on have no module (main, subsdk...), no patch and no plugin in them: nothing to build')
+    return modules, source, patch_dirs, pchtxts, nros
 
 
 def _mark_of(normal):
@@ -647,7 +836,7 @@ def build_variant(game, settings, dirs, log=print, jobs=None):
     if not code:
         return None
     vid = variant_id(tid, code)
-    modules, source, patch_dirs, pchtxts = plan(normal.modules, code)
+    modules, source, patch_dirs, pchtxts, nros = plan(normal.modules, code)
     log(f'building {game.name} with its code mods: {", ".join(m.name for m in code)}')
     work = dirs.work / f'{tid}-work'
     conv = work / 'mod-pchtxt'
@@ -666,6 +855,8 @@ def build_variant(game, settings, dirs, log=print, jobs=None):
             args += ['--mod-exefs', f'{name}={c(source[name].exefs / name)}']
         for d in patch_dirs:
             args += ['--mod-patches', f'{name}={c(d)}']
+    for f in nros:
+        args += ['--mod-nro', c(f)]
     out = work / 'mod-pack'
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(normal.dir, out, symlinks=True, ignore=lambda d, names: {'shaders', 'profile.bin', VARIANT_MARK} & set(names) if Path(d) == normal.dir else set())
@@ -681,3 +872,25 @@ def build_variant(game, settings, dirs, log=print, jobs=None):
     os.replace(out, dest)
     log(f'build with mods ready: {dest}')
     return packmod.Pack(dest)
+
+
+def bring_up_to_date(game, settings, dirs, log=print, jobs=None):
+    """What leaving the Mods page, `peanuts mods <title ID> build` and Prepare do: the build with the code mods that are on when it is missing or out of date,
+    then the shaders the files of the mods the game starts with bring. ModError when the build cannot be made. -> a line saying what was done"""
+    from . import library
+    tid = game.title_id
+    game.pack = packmod.find(dirs.pack(tid)) or game.pack   # Prepare may have built it just now
+    mods = listing(dirs, tid)
+    vid, v, _ = status(dirs, game, mods)
+    built = False
+    if vid and v is None:
+        v, built = build_variant(game, settings, dirs, log, jobs), True
+    elif not vid:
+        sweep_variants(dirs, tid, mods)
+    todo = shaders_todo(contributing(mods, v is not None), library.chain_version())
+    failed = translate_shaders(game, dirs, todo, v or game.pack, log, jobs) if todo else []
+    done = len(todo) - len(failed)
+    said = (['Build with mods ready'] if built else []) + ([f'shaders of {done} mod{"s" if done != 1 else ""} translated'] if done else [])
+    if failed:
+        said.append(f'the shaders of {", ".join(failed)} could not be translated, so some of their models may not draw (the log says why)')
+    return '; '.join(said) or 'Mods up to date'

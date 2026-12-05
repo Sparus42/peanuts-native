@@ -102,9 +102,13 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
     env.update(hostmod.profile_files(host_dir, game.title_id))
     if (p.dir / 'profile.bin').is_file():   # a build with mods that adds a module, or has memory numbers of its own, has its own profile (pack_android.py)
         env['DM_PROFILE_PATH'] = str(p.dir / 'profile.bin')
-    overlay = modsmod.romfs_overlay(modsmod.contributing(game.mods, game.variant_id is not None))
-    if overlay:
-        env['DM_ROMFS_OVERLAY'] = overlay
+    mods = modsmod.contributing(game.mods, game.variant_id is not None)
+    for k, v in (('DM_ROMFS_OVERLAY', modsmod.romfs_overlay(mods)), ('DM_SDCARD_OVERLAY', modsmod.sdcard_overlay(mods)),
+                 ('DM_VK_SHLIB_MODS', modsmod.shaders_env(mods, library.chain_version())),
+                 *((f'DM_AOC_OVERLAY_{i}', v) for i, v in modsmod.add_on_overlays(mods).items())):
+        if v:
+            env[k] = v
+    env['DM_SDCARD'] = str(_mk(modsmod.sdcard_dir(dirs, game.title_id)) if prepare else modsmod.sdcard_dir(dirs, game.title_id))   # what the game writes to the card
     env['DM_BUILD_COMMIT'] = host_dir.name
     if prepare:
         _mk(Path(env['DM_CTL']).parent)

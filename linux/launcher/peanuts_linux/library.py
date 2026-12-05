@@ -67,6 +67,7 @@ class Game:
         self.variant_id = None   # the build with the code mods that are on (mods.variant_id), None when none is on
         self.variant = None      # its Pack once it can be played
         self.variant_problem = None
+        self.mod_shaders_todo = []   # names of the mods it starts with whose shaders are not translated for this host yet
 
     @property
     def play_pack(self):
@@ -110,7 +111,7 @@ class Game:
                 'lepton_pack': str(self.lepton_pack.dir) if self.lepton_pack else None,
                 'profile': profile_dir(self.title_id) is not None,
                 'mods': len(self.mods), 'mods_on': sum(1 for m in self.mods if m.enabled), 'variant': self.variant_id,
-                'variant_problem': self.variant_problem}
+                'variant_problem': self.variant_problem, 'mod_shaders_todo': self.mod_shaders_todo}
 
 
 def walk(roots, depth=2):
@@ -214,6 +215,11 @@ def evaluate(g, settings, dirs, lepton, chain=None):
         g.note = (('Code mods are on, so the game needs a build with them' if g.variant_problem == 'not built' else
                    f'Code mods are on, and their build is {g.variant_problem}') + ': make it on the Mods page, or turn them off. Until then the game '
                   'does not start, so a save made with the mods is never played without them')
+        return g
+    g.mod_shaders_todo = [m.name for m in modsmod.shaders_todo(modsmod.contributing(g.mods, g.variant_id is not None), chain)]
+    if g.mod_shaders_todo:
+        g.note = (f'The new shaders of {", ".join(g.mod_shaders_todo)} are not translated yet, so some of its models may not draw: leaving the Mods page '
+                  'translates them')
     return g
 
 

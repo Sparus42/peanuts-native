@@ -93,7 +93,7 @@ container images. Game folders and Lepton are never touched.
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
 | `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
-| `peanuts mods <title ID> [list \| add <folder, .zip or .pchtxt> \| on \| off \| up \| down \| remove <mod> \| build]` | a game's mods ([Mods](#mods)): `build` makes the build with the code mods that are on |
+| `peanuts mods <title ID> [list \| add <folder, .zip or .pchtxt> \| on \| off \| up \| down \| remove <mod> \| build]` | a game's mods ([Mods](#mods)): `build` makes the build with the code mods that are on and translates the shaders the mods bring |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept); `build` always builds here |
 | `peanuts update [--channel release\|prerelease\|main] [--to <tag>] [--list] [--no-steam] [-j N]` | what `Update` does: the newest release and its prebuilt host (or main, built here), then `steam sync`; `--to` goes to a given release |
@@ -133,6 +133,7 @@ Everything the manager writes is under `~/.local/share/peanuts` (`PEANUTS_DATA`)
 | `importer-build/` | the importer (`nximport_cli`), built in the container to read a firmware |
 | `companions/` | Eden Duo packages (the host's default search folder, [companions/README.md](../companions/README.md)) |
 | `mods/<title ID>/<mod>/` | each game's mods ([Mods](#mods)); `packs/<title ID>-mod-<hash>` are their builds with code mods |
+| `sdcard/<title ID>/` | each game's SD card: what it writes there (mods' SD card files are read before it) |
 | `logs/` | one log per start |
 | `icons/<title ID>.png` | icons of games that have only NSP or XCI files so far, read with your keys by the release host's importer (a `.nup` keeps its own) |
 
@@ -185,17 +186,25 @@ and no Wayland display; the host's SDL window and the manager use X11 there.
 
 A game's page has **Mods**, where mods are added (a mod's folder, its `.zip`, or a single `.pchtxt` patch, chosen with the file browser), turned on and
 off (A), moved up or down and removed (X). The mods work as in the Android app (`android/app/.../dev/peanuts/mods`), and are kept in the same shape: a folder
-per mod in `mods/<title ID>/` with `romfs/`, `exefs/`, `exefs_patches/<set>/` and `cheats/` and the same `mod.json`. A folder put there by hand counts too (on,
+per mod in `mods/<title ID>/` with `romfs/`, `exefs/`, `exefs_patches/<set>/`, `cheats/`, `aoc/<add-on index>/romfs/` and `sdcard/` and the same `mod.json`. A folder put there by hand counts too (on,
 after the others). [mods.py](peanuts_linux/mods.py) has the details.
 
 - **Installing** recognises the Atmosphère layout (`atmosphere/contents/<title ID>/romfs`, `atmosphere/exefs_patches/<set>/<build id>.ips`), yuzu / Eden's
-  (`load/<title ID>/<mod>/romfs`, `exefs/*.pchtxt`), a bare mod folder, and those inside the folders a zip wraps them in. A mod for another game (its title
+  (`load/<title ID>/<mod>/romfs`, `exefs/*.pchtxt`), Ryujinx's (`mods/contents/<title ID>/<mod>/`), a bare mod folder, and those inside the folders a zip
+  wraps them in. A folder named after one of the game's add-ons holds files for that add-on, and the folders beside `atmosphere/` (or an SD card's root
+  alone) are the mod's SD card files, such as Cobalt's `engage/mods/`. A mod for another game (its title
   ID folder or `main.npdm`) is refused, and so is one whose patches are all for another build of the game; a download that holds several mods asks for the
   one to install. `.7z` and `.rar` files have to be unpacked first.
 - **Files mods** (romfs) apply from the game's next start: the host reads their `romfs/` folders over the game's own (`DM_ROMFS_OVERLAY`), and the mod
-  higher in the list wins a file two mods change.
-- **Code mods** (an `exefs/` module such as `main` or `subsdk1`, IPS / IPS32 patches, or `.pchtxt` patches, which are made into IPS32 at the build, read as
-  yuzu reads them) need a build of the game with them: `pack_android.py --modules / --mod-exefs / --mod-patches` in the build container, into a pack of its
+  higher in the list wins a file two mods change. Files for an add-on go over that add-on's own (`DM_AOC_OVERLAY_<index>`), and SD card files are read
+  before the game's own SD card folder, `sdcard/<title ID>/`, which takes what the game writes (`DM_SDCARD_OVERLAY`, `DM_SDCARD`).
+- **Shaders a mod brings**: a mod with models of its own can have shaders the game's library lacks, whose draws the host leaves out. Leaving the Mods page
+  (or `peanuts mods <title ID> build`, or Prepare) translates them once per mod and shader version, as the Android app does
+  (`dm/peanuts/mods/mod_shaders.py` in the build container, a minute or two for a large mod), into the mod's `shaders/`; the host searches them after the
+  game's (`DM_VK_SHLIB_MODS`). Until then the game's page says which mods wait for it; the game still starts.
+- **Code mods** (an `exefs/` module such as `main` or `subsdk1`, IPS / IPS32 patches, `.pchtxt` patches, which are made into IPS32 at the build, read as
+  yuzu reads them, or `.nro` plugins among the SD card files or in `romfs/skyline/plugins`) need a build of the game with them:
+  `pack_android.py --modules / --mod-exefs / --mod-patches / --mod-nro` in the build container, into a pack of its
   own (`packs/<title ID>-mod-<hash>`), so the game's own pack stays and turning the mods off needs no build. It starts from the game's rewritten modules and
   its shader cache, so only the code a mod changes is rewritten (a few minutes). It starts by itself when the Mods page is left with code mods on and no build
   for them (or with **Build with mods now**, or `peanuts mods <title ID> build`), and Prepare makes it after the game's own pack. While code mods are on, the
@@ -203,7 +212,7 @@ after the others). [mods.py](peanuts_linux/mods.py) has the details.
   before the first picture, as the Android app found. A code mod's own romfs applies only with that build, for the same reason. Modules a mod's hook
   framework patches at run time (exlaunch) do not work, as on Android.
 - **Cheats** in a mod's `cheats/` are kept but not used yet: the Linux host has no in-game cheats menu, and code cheats need the Android path
-  (`dm/peanuts/peanuts_cheats.h`).
+  (`dm/peanuts/peanuts_cheats.h`). Mod kits (the Android app's ports of a mod to another version, such as CTGP's for Mario Kart 8 Deluxe) are not on Linux yet.
 
 ## Removing a game
 
