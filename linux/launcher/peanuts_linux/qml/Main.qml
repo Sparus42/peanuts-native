@@ -62,7 +62,7 @@ ApplicationWindow {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: backend.version + (backend.available ? "  ·  " + backend.available + " available: Update" : "")
+                        text: backend.version
                               + (backend.hostName ? "" : "  ·  no host yet") + "  ·  " + backend.games.length + " games"
                         color: theme.dim; font.pixelSize: theme.font * 0.8
                         elide: Text.ElideRight
@@ -86,10 +86,13 @@ ApplicationWindow {
                     }
                 }
                 Label {
-                    // a checkout moved to another commit (a branch switch, say) still runs the host built for the old one, which lacks newer profiles
+                    // notices under the version: a newer release on the channel; a host built for another commit than the checkout's (a branch
+                    // switch, say), which lacks newer profiles
                     Layout.fillWidth: true
-                    visible: backend.setup.host !== undefined && backend.setup.host !== "" && backend.setup.host !== backend.setup.checkout
-                    text: "Host build does not match source."
+                    text: [backend.available ? backend.available + " is available: Update" : "",
+                           backend.setup.host && backend.setup.host !== backend.setup.checkout ? "Host build does not match source." : ""]
+                          .filter(function (t) { return t }).join("  ·  ")
+                    visible: text !== ""
                     color: theme.warn; font.pixelSize: theme.font * 0.8
                 }
 
