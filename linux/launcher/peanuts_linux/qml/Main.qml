@@ -452,12 +452,66 @@ ApplicationWindow {
                                   onActivated: { backend.updateCompanion(live.title_id); stack.push(taskPage) }
                                   KeyNavigation.up: bMods.visible ? bMods : bMode; KeyNavigation.down: bLog }
                         PButton { id: bLog; text: "Last log"; onActivated: stack.push(logPage, { title: live.name, body: backend.lastLog(live.title_id) })
-                                  KeyNavigation.up: bComp.visible ? bComp : bMods.visible ? bMods : bMode; KeyNavigation.down: bBack }
-                        PButton { id: bBack; text: "Back"; onActivated: stack.pop(); KeyNavigation.up: bLog }
+                                  KeyNavigation.up: bComp.visible ? bComp : bMods.visible ? bMods : bMode; KeyNavigation.down: bRemove.visible ? bRemove : bBack }
+                        PButton { id: bRemove; visible: live.removable && !backend.busy; text: "Remove\u2026"
+                                  onActivated: stack.push(removePage, { game: live, info: backend.removeInfo(live.title_id) })
+                                  KeyNavigation.up: bLog; KeyNavigation.down: bBack }
+                        PButton { id: bBack; text: "Back"; onActivated: stack.pop(); KeyNavigation.up: bRemove.visible ? bRemove : bLog }
                     }
                     Item { Layout.fillHeight: true }
                     Label { Layout.fillWidth: true; text: backend.message; color: theme.dim; font.pixelSize: theme.font * 0.75; wrapMode: Text.WordWrap }
                 }
+            }
+        }
+    }
+
+    // ---- removing a game: a prepared one chooses its prepared files only (first) or everything; everything, and a game not prepared, asks again ----
+    Component {
+        id: removePage
+        FocusScope {
+            focus: true
+            property var game
+            property var info
+            property bool hasFiles: info.files && info.files.length > 0
+            property bool confirm: !info.prepared
+            property var items: confirm
+                ? [{ name: "Keep it", kind: "back" }, { name: "Delete " + game.name + " (" + info.all_text + ")", kind: "all" }]
+                : [{ name: "Remove the prepared files only (" + info.prepared_text + ")", kind: "prepared" }]
+                  .concat(hasFiles ? [{ name: "Remove everything, also its game files (" + info.all_text + ")\u2026", kind: "confirm" }] : [])
+                  .concat([{ name: "Cancel", kind: "back" }])
+            function act(it) {
+                if (it.kind === "confirm") confirm = true
+                else if (it.kind === "prepared" || it.kind === "all") {
+                    backend.removeGame(game.title_id, it.kind === "all")
+                    stack.pop(null)   // the game page may be gone afterwards: the task's back leads to the library
+                    if (backend.busy) stack.push(taskPage)
+                }
+                else if (confirm && info.prepared) confirm = false
+                else stack.pop()
+            }
+            Keys.onEscapePressed: act({ kind: "back" })
+            function names(list) {
+                var n = list.map(function (f) { return f.split("/").pop() })
+                return n.length > 8 ? n.slice(0, 8).join("\n") + "\nand " + (n.length - 8) + " more" : n.join("\n")
+            }
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: theme.pad * 1.5
+                spacing: theme.pad * 0.6
+                Label { text: "Remove " + game.name; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: confirm ? theme.warn : theme.text; font.pixelSize: theme.font * 0.85
+                        text: confirm
+                              ? "This deletes " + game.name + " entirely" + (info.prepared ? ": its prepared files, mods and logs" + (hasFiles ? ", and these game files:" : ".")
+                                                                                  : hasFiles ? ", with these game files:" : ".")
+                              : "Prepared files are what Prepare made: the pack, builds with mods, the shader cache and the companion. The game files stay, so "
+                                + "Prepare can make them again." }
+                Label { visible: confirm && hasFiles; Layout.fillWidth: true; color: theme.text; font.pixelSize: theme.font * 0.75; elide: Text.ElideMiddle
+                        text: names(info.files || []) }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.75; visible: text !== ""
+                        text: [info.saves ? "Its saves stay." : "",
+                               confirm && info.shared && info.shared.length ? "Kept, as they also hold other games: " + names(info.shared).split("\n").join(", ") + "." : "",
+                               info.lepton ? "Its pack under Lepton is not touched, so the game stays in the list." : "",
+                               game.in_steam ? "Its Steam entry goes too." : ""].filter(function (x) { return x }).join(" ") }
+                PList { Layout.fillWidth: true; Layout.fillHeight: true; focus: true; model: items; onPicked: (it) => act(it) }
             }
         }
     }

@@ -203,6 +203,14 @@ after the others). [mods.py](peanuts_linux/mods.py) has the details.
 - **Cheats** in a mod's `cheats/` are kept but not used yet: the Linux host has no in-game cheats menu, and code cheats need the Android path
   (`dm/peanuts/peanuts_cheats.h`).
 
+## Removing a game
+
+A game's page has **Remove…**. For a game Prepare made something for, it asks whether to remove only the prepared files (the first choice: the pack,
+builds with mods, the shader cache and work folder, a direct game's folder, the companion; the game files stay, so Prepare can make them again) or
+everything, which asks again and also deletes the game's `.nsp` / `.xci` / `.nup` files, its mods, logs, icon and settings. A game not prepared is
+deleted entirely after one confirmation. Either way its Steam entry goes, and its saves (`saves/<title ID>`) stay. A file that also holds another
+game's content is kept, a game folder itself is never removed (only subfolders the delete left empty), and nothing under Lepton is touched.
+
 ## Unreal games
 
 The builder decodes the Unreal archives of the games in its `PC_DECODE` list by itself. For every other Unreal game (Pikmin 4, TRIANGLE STRATEGY, the
