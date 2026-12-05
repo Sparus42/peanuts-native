@@ -228,6 +228,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Splatoon Raiders](0400380020056000/README.md) | `0400380020056000` | v65536 (Switch 2) | 21.4.4 (Ounce) | Nintendo EPD (sead / agl / gsys) | NVN2 |
 | [SPY×ANYA: Operation Memories](010089B01AB44000/README.md) | `010089B01AB44000` | 1.0.1 | 14.3.1 | Unity 2020.3.43f1 IL2CPP, CRIWARE, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Star Fox](0400E88025B1A000/README.md) | `0400E88025B1A000` | v131072 (Switch 2) | 21.4.4 (Ounce) | custom (eclipse) | NVN2 |
+| [STAR OCEAN First Departure R](0100EBF00E702000/README.md) | `0100EBF00E702000` | v0 (plays on an AYN Thor, Linux host, Turnip) | 8.2.1 | its own engine, CRIWARE (one CPK archive) | NVN <!-- PEANUTS: a profile of this fork, written on Linux --> |
 | [STAR OCEAN THE SECOND STORY R](010065301A2E0000/README.md) | `010065301A2E0000` | 1.1.0 (plays on an AYN Thor, Turnip) | 15.3.2 | Unity 2021.3.22f1 IL2CPP, CRIWARE, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [STEINS;GATE RE:BOOT](01008BC024FDE000/README.md) | `01008BC024FDE000` | 1.0.3 | 20.5.17 | M2's ADV engine | NVN |
 | [Stardew Valley](0100E65002BB8000/README.md) | `0100E65002BB8000` | 1.6.15.13 | 20.5.27 | MonoGame (C# → C++ by BRUTE) | NVN |
