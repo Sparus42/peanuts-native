@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 REPO = HERE.parents[2]
 
-from peanuts_linux import host, library, nupinfo, pack, paths, prepare, progress, run, setup, steam, steamlive, lepton as leptonmod  # noqa: E402
+from peanuts_linux import host, library, nupinfo, pack, paths, prepare, progress, run, setup, steam, steamlive, eden, lepton as leptonmod  # noqa: E402
 
 TID = '010028600EBDA000'   # a profile the repository has (Super Mario 3D World + Bowser's Fury)
 
@@ -81,6 +81,7 @@ class Fixture(unittest.TestCase):
         (self.lepton.internal / 'firmware/fonts/standard.ttf').write_bytes(b'ttf')
         self.settings = paths.Settings(self.root / 'config/settings.json')
         self.settings['game_dirs'] = [str(self.games)]
+        self.settings['eden_dir'] = 'off'   # a real Eden install on this machine stays out of the tests
         self.dirs = paths.Dirs(self.root / 'data')
 
     def tearDown(self):
@@ -234,6 +235,64 @@ class TestRun(Fixture):
         (Path(env['DM_SAVE']) / 'GameData.bin').write_bytes(b'newer')
         run.environment(g, self.settings, self.dirs, self.lepton, hd, log=lambda m: None)
         self.assertEqual((Path(env['DM_SAVE']) / 'GameData.bin').read_bytes(), b'newer')
+
+
+class TestEden(Fixture):
+    """Eden's data as an import source (eden.py): saves at a game's first start, keys, game folders and mods"""
+    def make_eden(self):
+        e = self.root / 'xdg/eden'
+        user = 'A1B2C3D4E5F60708090A0B0C0D0E0F10'
+        (e / f'nand/user/save/0000000000000000/{user}/{TID}').mkdir(parents=True)
+        (e / f'nand/user/save/0000000000000000/{user}/{TID}/GameData.bin').write_bytes(b'eden')
+        (e / f'nand/user/save/0000000000000000/{eden.DEVICE_USER}/{TID}').mkdir(parents=True)
+        (e / f'nand/user/save/0000000000000000/{eden.DEVICE_USER}/{TID}/Common.bin').write_bytes(b'device')
+        (e / 'keys').mkdir()
+        (e / 'keys/prod.keys').write_text('header_key = 00\n')
+        (e / f'load/{TID}/Big Heads/romfs').mkdir(parents=True)
+        (e / f'load/{TID}/Big Heads/romfs/a.txt').write_text('mod')
+        (e / f'load/{TID}/Off One/romfs').mkdir(parents=True)
+        (e / f'load/{TID}/Off One/romfs/b.txt').write_text('mod')
+        more = self.root / 'MoreGames'
+        more.mkdir()
+        cfg = e / 'config'
+        cfg.mkdir()
+        (cfg / 'qt-config.ini').write_text('[UI]\nPaths\\gamedirs\\1\\path=SDMC\nPaths\\gamedirs\\4\\path=' + str(more) + '\nPaths\\gamedirs\\size=4\n'
+                                           '[DisabledAddOns]\ndisabled\\1\\title_id=' + str(int(TID, 16)) + '\ndisabled\\1\\disabled\\1\\d=Off One\n'
+                                           'disabled\\1\\disabled\\size=1\ndisabled\\size=1\n')
+        self.settings['eden_dir'] = str(e)
+        return eden.find(str(e)), more
+
+    def test_saves(self):
+        ed, _ = self.make_eden()
+        self.assertEqual(sorted(ed.save_folders(TID)), [TID, TID + '_device'])
+        os.utime(self.lepton.external / 'saves' / TID / 'GameData.bin', (1, 1))   # Lepton's save is older: Eden's wins
+        d = run.first_save(self.dirs, [self.lepton, ed], TID, log=lambda m: None)
+        self.assertEqual((d / 'GameData.bin').read_bytes(), b'eden')
+        self.assertEqual((self.dirs.saves / (TID + '_device') / 'Common.bin').read_bytes(), b'device')
+        (d / 'GameData.bin').write_bytes(b'newer')
+        run.first_save(self.dirs, [self.lepton, ed], TID, log=lambda m: None)   # never replaced
+        self.assertEqual((d / 'GameData.bin').read_bytes(), b'newer')
+
+    def test_device_save_only(self):
+        ed, _ = self.make_eden()
+        import shutil
+        shutil.rmtree(ed.nand / 'user/save/0000000000000000/A1B2C3D4E5F60708090A0B0C0D0E0F10')
+        self.assertEqual(list(ed.save_folders(TID)), [TID])
+        self.assertEqual(ed.save_folders(TID)[TID].name, TID)
+
+    def test_import(self):
+        from peanuts_linux import mods
+        ed, more = self.make_eden()
+        msg = setup.import_eden(self.settings, self.dirs, ed, log=lambda m: None)
+        self.assertIn('keys', msg)
+        self.assertTrue(self.dirs.prod_keys.is_file())
+        self.assertIn(str(more.resolve()), self.settings['game_dirs'])
+        got = {m.name: m.enabled for m in mods.listing(self.dirs, TID)}
+        self.assertEqual(got, {'Big Heads': True, 'Off One': False})
+        self.assertTrue((ed.root / f'load/{TID}/Big Heads/romfs/a.txt').is_file())   # Eden's own stay
+        msg = setup.import_eden(self.settings, self.dirs, ed, log=lambda m: None)   # a second import brings nothing twice
+        self.assertTrue(msg.startswith('Nothing new'))
+        self.assertEqual(len(mods.listing(self.dirs, TID)), 2)
 
 
 class TestDirect(Fixture):

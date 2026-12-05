@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import art, companion as compmod, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
+from . import art, companion as compmod, eden as edenmod, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, release as relmod, run as runmod, setup as setupmod, steam, steamlive
 from .paths import Dirs, REPO, Settings
 
 
@@ -43,6 +43,10 @@ def cmd_setup(args):
             setupmod.lepton_files(d, lp)
         if args.firmware:
             setupmod.import_firmware(s, d, args.firmware)
+        if args.eden is not None:
+            setupmod.set_eden(s, '' if args.eden == 'auto' else args.eden)
+        if args.import_eden:
+            print(setupmod.import_eden(s, d, edenmod.find(s.get('eden_dir', '')), lp))
     except (setupmod.SetupError, hostmod.HostError, prepare.PrepareError, OSError) as e:
         print(f'peanuts: {e}', file=sys.stderr)
         return 1
@@ -59,6 +63,7 @@ def cmd_setup(args):
     print(f'fonts:         {yes(st["fonts"])}' + (f' (from {st["firmware_source"]})' if st['firmware_source'] else '')
           + ('' if st['fonts'] else '  (--firmware <firmware folder or .zip>; optional: without them games use a Latin-only font)'))
     print(f'Lepton:        ' + (st['lepton'] or ('off' if st['lepton_setting'] == 'off' else 'not found')) + ' (optional)')
+    print(f'Eden:          ' + (st['eden'] or ('off' if st['eden_setting'] == 'off' else 'not found')) + ' (optional)')
     print(f'version:       {relmod.describe(d)} (channel {relmod.channel(s)})')
     print(f'host:          {st["host"] or "not installed (peanuts update)"}')
     print(f'podman:        {yes(st["podman"])}')
@@ -359,13 +364,15 @@ def main(argv=None):
             pass
     ap = argparse.ArgumentParser(prog='peanuts', description='Peanuts Native game manager for Linux')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    p = sub.add_parser('setup', help='the game folders, keys and firmware fonts (and Lepton, optional); without options: what is set')
+    p = sub.add_parser('setup', help='the game folders, keys and firmware fonts (and Lepton or Eden, optional); without options: what is set')
     p.add_argument('--game-dir', action='append', help='a game folder (repeat for more; replaces the list)')
     p.add_argument('--add-game-dir', action='append', help='a game folder to add to the list')
     p.add_argument('--keys', help='your prod.keys (copied into the data folder)')
     p.add_argument('--firmware', help='your firmware: a folder of its .nca files or its .zip (the fonts are read from it), or a folder of the fonts as .ttf files')
     p.add_argument('--lepton', help='the Peanuts Android app under Lepton, an optional source: auto (found under Steam, the default), off, or its prefix')
     p.add_argument('--import-lepton', action='store_true', help='copy Lepton\'s keys, fonts and packs (of games that have none)')
+    p.add_argument('--eden', help='the Eden emulator\'s data, an optional source: auto (the default), off, or its data folder')
+    p.add_argument('--import-eden', action='store_true', help='copy Eden\'s keys and firmware fonts (when there are none here), game folders and mods')
     p.set_defaults(fn=cmd_setup)
     p = sub.add_parser('list', help='the library and each game\'s state')
     p.add_argument('--json', action='store_true')
