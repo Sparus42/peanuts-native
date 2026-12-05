@@ -108,6 +108,12 @@ ApplicationWindow {
                         if (currentIndex < Math.floor(width / cellWidth)) bSetup.forceActiveFocus()
                         else moveCurrentIndexUp()
                     }
+                    // Qt's GridView stays put on Down when the shorter last row has no game below; go to its last game
+                    Keys.onDownPressed: (event) => {
+                        const cols = Math.floor(width / cellWidth)
+                        if (currentIndex + cols < count) moveCurrentIndexDown()
+                        else if (Math.floor(currentIndex / cols) < Math.floor((count - 1) / cols)) currentIndex = count - 1
+                    }
                     Keys.onEscapePressed: bQuit.forceActiveFocus()
                     delegate: Item {
                         width: grid.cellWidth; height: grid.cellHeight
