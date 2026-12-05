@@ -4,15 +4,16 @@
 - prod.keys (the player's own, dumped from their console): copied to the data folder's keys/prod.keys;
 - the firmware's shared fonts: read from the player's firmware (a folder of its .nca files, or its .zip) by the importer (dm/peanuts/import, nximport_cli
   fonts) in the build container, or copied from a folder that already has them as .ttf files (standard.ttf, ...), into firmware/fonts;
-- the Android app's data under Lepton, an optional source: its keys, fonts and packs can be imported, and a game's save is copied at its first start.
-The player's files and Lepton's are never written."""
+- the Android app's data under Lepton, an optional source: its keys, fonts and packs can be imported, and a game's save is copied at its first start;
+- the Eden emulator's data, the other optional source: its keys, firmware fonts, game folders and mods can be imported, and saves as Lepton's.
+The player's files, Lepton's and Eden's are never written."""
 import os
 import shlex
 import subprocess
 import shutil
 from pathlib import Path
 
-from . import host as hostmod, lepton as leptonmod, library, prepare, release as relmod
+from . import eden as edenmod, host as hostmod, lepton as leptonmod, library, prepare, release as relmod
 
 
 class SetupError(Exception):
@@ -222,6 +223,66 @@ def set_lepton(settings, value):
     return leptonmod.find(value)
 
 
+# ---- Eden (optional) ----
+
+def import_eden(settings, dirs, eden, lepton=None, log=print):
+    """What Eden can give besides saves (they come at each game's first start, as Lepton's): its keys and firmware fonts when the data folder has none,
+    its game folders, and its mods (each one once, off when Eden has it off). Returns what it did, in a line"""
+    from . import mods as modsmod
+    if eden is None:
+        raise SetupError('Eden\'s data was not found')
+    done = []
+    if eden.keys and not dirs.prod_keys.is_file():
+        import_keys(settings, dirs, eden.keys, log)
+        done.append('keys')
+    if eden.firmware and dirs.prod_keys.is_file() and not _fonts_in(dirs.fonts):
+        try:
+            import_firmware(settings, dirs, eden.firmware, log)
+            done.append('fonts')
+        except (SetupError, hostmod.HostError) as e:
+            log(f'fonts: {e}')
+    have = [_expand(d) for d in settings['game_dirs']]
+    added = [d for d in eden.game_dirs() if _expand(d) not in have]
+    for d in added:
+        add_game_dir(settings, d)
+        log(f'game folder: {d}')
+    if added:
+        done.append(f'{len(added)} game folder{"s" if len(added) != 1 else ""}')
+    games = library.scan(settings, dirs, lepton)
+    off = eden.disabled()
+    n = 0
+    for tid, folders in eden.mods().items():
+        names = {m.name for m in modsmod.listing(dirs, tid)} | {m.folder for m in modsmod.listing(dirs, tid)}
+        g = games.get(tid)
+        for f in folders:
+            if f.name in names:
+                continue
+            try:
+                m = modsmod.install(dirs, tid, f, pack=g.pack if g else None, log=log)
+            except (modsmod.ModError, OSError) as e:
+                log(f'mod {tid}/{f.name}: not imported: {e}')
+                continue
+            if f.name in off.get(tid, ()):
+                m.enabled = False
+                modsmod.save(m)
+            n += 1
+    if n:
+        done.append(f'{n} mod{"s" if n != 1 else ""}')
+    return ', '.join(done) + ' imported from Eden' if done else 'Nothing new to import from Eden (saves come at each game\'s first start)'
+
+
+def set_eden(settings, value):
+    """'' finds Eden's data, 'off' never uses it, else its data folder (the one with nand/ and keys/)"""
+    if value not in ('', edenmod.OFF):
+        p = _expand(value)
+        if edenmod.find(str(p)) is None:
+            raise SetupError(f'{p} has no Eden data (nand/, keys/ or load/)')
+        value = str(p)
+    settings['eden_dir'] = value
+    settings.save()
+    return edenmod.find(value)
+
+
 # ---- the whole picture ----
 
 def status(settings, dirs, lepton):
@@ -242,6 +303,8 @@ def status(settings, dirs, lepton):
         'firmware_source': settings.get('firmware_source', ''),
         'lepton_setting': settings.get('lepton_prefix', ''),
         'lepton': str(lepton.prefix) if lepton else '',
+        'eden_setting': settings.get('eden_dir', ''),
+        'eden': str(eden.root) if (eden := edenmod.find(settings.get('eden_dir', ''))) else '',
         'lepton_packs': sum(1 for g in games.values() if g.pack is None and g.lepton_pack is not None),
         'host': hd.name if hd else '',
         'checkout': hostmod.commit(),

@@ -45,6 +45,10 @@ step, chosen with the D-pad and A; files and folders are chosen with a controlle
    **Rebuild the host**, when a git checkout's host was built from another commit (a branch switch): that builds it from the checkout.
 5. **Lepton** (optional): found under Steam's compatdata when the Peanuts Android app is there; imports its keys, fonts and packs, and each game's save at
    its first start. Turn it off, or choose its prefix, there.
+6. **Eden** (optional): the Eden emulator's data folder (`~/.local/share/eden`, or a Flatpak's under `~/.var/app`; a portable install's `user/` can be
+   chosen); imports its `keys/prod.keys` and firmware fonts (from `nand/system/Contents/registered`) when there are none here, the game folders of its
+   game list (`qt-config.ini`), and its mods (`load/<title ID>/<mod>/`, each once, off when Eden has it off), and each game's save at its first start.
+   Untested against a real Eden install.
 The steps are numbered as they show. **Done** (or B) syncs Steam in the background as Setup closes: an entry per ready game, and one for the manager (see
 [Steam](#steam)). There is no Sync Steam button: Prepare, a game's In Steam toggle, Update and Setup's Done each sync; `peanuts steam sync` does it by hand.
 
@@ -83,13 +87,13 @@ It removes the Steam entries the manager made (each game's and Peanuts Native's,
 `~/.local/bin/peanuts`, the desktop entry, the settings, the data folder (the checkout, hosts, packs, imported games, fonts, the copied keys, companions, logs)
 and the build container images. **Your saves stay** in `~/.local/share/peanuts/saves`, where a new install finds them; `--delete-saves` removes them too,
 `--keep-packs` keeps the packs, the games' mods and the `.nup` files imported from NSP files (so a reinstall needs no Prepare for those games), `--keep-images` keeps the
-container images. Game folders and Lepton are never touched.
+container images. Game folders, Lepton and Eden are never touched.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs). Then shows what is set and what is still missing |
+| `peanuts setup [--game-dir <dir>]... [--add-game-dir <dir>]... [--keys <prod.keys>] [--firmware <folder or .zip>] [--lepton auto\|off\|<prefix>] [--import-lepton] [--eden auto\|off\|<folder>] [--import-eden]` | sets the game folders (default `~/Games/Switch`), copies your keys, reads the fonts from your firmware; Lepton is optional (found under Steam's compatdata unless `off`; `--import-lepton` copies its keys, fonts and packs); so is Eden (`--import-eden` copies its keys, fonts, game folders and mods). Then shows what is set and what is still missing |
 | `peanuts list [-v] [--json]` | every game found and its state: Ready, Prepare, Shaders need rebuilding, Prepare (import), No profile |
 | `peanuts prepare <title ID> [--source auto\|build\|lepton] [--updates ask\|skip\|try] [--no-companion] [-j N]` | gets a game its pack and its companion. `auto` builds the pack here (below), or copies Lepton's (`lepton`) |
 | `peanuts adopt [<title ID>...]` | copies Lepton's pack of each game (default: every game that has none of its own), when Lepton is there |
@@ -113,8 +117,10 @@ is a console language and the game's languages are not known (the host's default
 `settings.json` (`handheld`, the default, or `docked`; for every game or under a game's title ID; a game's page in the manager toggles its own), never the screen's size
 (the host scales to the screen instead: [linux/README.md](../README.md)). A game's extra lines (`"env": ["KEY=VALUE"]` under its title ID in `settings.json`) come last.
 
-When Lepton is used (Setup), the first start of a game copies its save from Lepton when Lepton has one; Lepton's own folder is never written to, and a save the
-manager already has is never replaced. `PN_COMPANION_DIR` is the data folder's `companions/`.
+When Lepton or Eden is used (Setup), the first start of a game copies its save from there when one has it (the newer, when both do); their folders are never
+written to, and a save the manager already has is never replaced. Eden's save is the user save (`nand/user/save/0000000000000000/<user>/<title ID>`, or
+`account/<user>/<title ID>/0`; the newest when several users have one) as `saves/<title ID>`, and its device save as `saves/<title ID>_device` (as
+`saves/<title ID>` when it has no user save). `PN_COMPANION_DIR` is the data folder's `companions/`.
 
 ## Folders
 
