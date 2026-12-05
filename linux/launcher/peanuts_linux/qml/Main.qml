@@ -224,7 +224,11 @@ ApplicationWindow {
                   status: st.lepton ? "Found: " + st.lepton + (st.lepton_packs ? "  ·  " + st.lepton_packs + " packs to import" : "")
                                     : (st.lepton_setting === "off" ? "Not used" : "Not found"),
                   tone: st.lepton ? "good" : "dim",
-                  help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." }
+                  help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." },
+                { id: "eden", title: "Eden (optional)",
+                  status: st.eden ? "Found: " + st.eden : (st.eden_setting === "off" ? "Not used" : "Not found"),
+                  tone: st.eden ? "good" : "dim",
+                  help: "Only if you used the Eden emulator here: import its keys, firmware fonts, game folders and mods, and its saves at each game's first start." }
             ].filter(function (r) { return r.show !== false })
             property var rows: steps.map(function (r, i) { return Object.assign({}, r, { title: (i + 1) + ". " + r.title }) }).concat([
                 { id: "done", title: "Done",
@@ -243,7 +247,7 @@ ApplicationWindow {
                 else if (id === "firmware") stack.push(browsePage, { purpose: "firmware", mode: "any", title: "Choose your firmware (folder or .zip)",
                                                                      path: st.firmware_source ? backend.parentDir(st.firmware_source) : "" })
                 else if (id === "host") { if (st.channel !== "main" || st.podman) { backend.buildHost(); stack.push(taskPage) } }
-                else if (id === "lepton") stack.push(leptonPage)
+                else if (id === "lepton" || id === "eden") stack.push(sourcePage, { which: id })
                 // Steam syncs in the background as Setup closes: the library's last line says when it is done
                 else if (id === "done") { if (st.steam) backend.syncSteam(); stack.pop() }
             }
@@ -315,32 +319,42 @@ ApplicationWindow {
         }
     }
 
-    // ---- Lepton (optional) ----
+    // ---- Lepton or Eden: an optional source to import from (one page for both) ----
     Component {
-        id: leptonPage
+        id: sourcePage
         FocusScope {
             focus: true
+            property string which     // lepton | eden
             property var st: backend.setup
-            property var items: (st.lepton ? [{ name: "Import its keys, fonts and packs", kind: "import" }] : [])
-                .concat([{ name: "Find it under Steam" + (st.lepton_setting === "" ? "  (chosen)" : ""), kind: "auto" },
+            property bool lepton: which === "lepton"
+            property string found: lepton ? st.lepton : st.eden
+            property string setting: lepton ? st.lepton_setting : st.eden_setting
+            property string name: lepton ? "Lepton" : "Eden"
+            property var items: (found ? [{ name: lepton ? "Import its keys, fonts and packs" : "Import its keys, firmware fonts, game folders and mods", kind: "import" }] : [])
+                .concat([{ name: (lepton ? "Find it under Steam" : "Find it") + (setting === "" ? "  (chosen)" : ""), kind: "auto" },
                          { name: "Choose its folder…", kind: "choose" },
-                         { name: "Don't use Lepton" + (st.lepton_setting === "off" ? "  (chosen)" : ""), kind: "off" },
+                         { name: "Don't use " + name + (setting === "off" ? "  (chosen)" : ""), kind: "off" },
                          { name: "Back", kind: "back" }])
+            function set(v) { if (lepton) backend.setLepton(v); else backend.setEden(v) }
             function act(it) {
-                if (it.kind === "import") { backend.importLepton(); stack.replace(taskPage) }
-                else if (it.kind === "auto") backend.setLepton("")
-                else if (it.kind === "off") backend.setLepton("off")
-                else if (it.kind === "choose") stack.push(browsePage, { purpose: "lepton", mode: "dir", title: "Choose the Lepton prefix (the folder with external/ and internal/)", path: "" })
+                if (it.kind === "import") { if (lepton) backend.importLepton(); else backend.importEden(); stack.replace(taskPage) }
+                else if (it.kind === "auto") set("")
+                else if (it.kind === "off") set("off")
+                else if (it.kind === "choose") stack.push(browsePage, { purpose: which, mode: "dir", path: "",
+                                                                        title: lepton ? "Choose the Lepton prefix (the folder with external/ and internal/)"
+                                                                                      : "Choose Eden's data folder (the one with nand/ and keys/)" })
                 else stack.pop()
             }
             Keys.onEscapePressed: stack.pop()
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: theme.pad * 1.5
                 spacing: theme.pad * 0.6
-                Label { text: "Lepton"; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true }
+                Label { text: name; color: theme.accent; font.pixelSize: theme.font * 1.4; font.bold: true }
                 Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dim; font.pixelSize: theme.font * 0.8
-                        text: (st.lepton ? "Found: " + st.lepton : (st.lepton_setting === "off" ? "Lepton is not used." : "The Peanuts Android app's data was not found under Steam."))
-                              + "\nPeanuts never writes there. Packs Linux cannot build yet (Fire Emblem: Three Houses) can only come from there." }
+                        text: (found ? "Found: " + found : (setting === "off" ? name + " is not used."
+                                                            : (lepton ? "The Peanuts Android app's data was not found under Steam." : "Eden's data was not found.")))
+                              + "\nPeanuts never writes there. " + (lepton ? "Packs Linux cannot build yet (Fire Emblem: Three Houses) can only come from there."
+                                                                           : "A game's save is copied from there at its first start here, if it has one.") }
                 PList { Layout.fillWidth: true; Layout.fillHeight: true; focus: true; keepIndex: true; model: items; onPicked: (it) => act(it) }
             }
         }

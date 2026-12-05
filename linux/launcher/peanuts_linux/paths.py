@@ -60,6 +60,7 @@ class Dirs:
 DEFAULTS = {
     'game_dirs': [str(Path.home() / 'Games' / 'Switch')],
     'lepton_prefix': '',            # empty: found by lepton.find() under Steam's compatdata; 'off': never used; else the prefix to use
+    'eden_dir': '',                 # empty: found by eden.find() (Eden's usual data folder, or a Flatpak's); 'off': never used; else its data folder
     'keys_source': '',              # the prod.keys the player chose (copied to the data folder's keys/prod.keys)
     'firmware_source': '',          # the firmware folder or .zip (or a folder of fonts) the player chose (fonts read into firmware/fonts)
     'nsp_direct': True,             # Prepare plays uncompressed NSP / XCI files where they are (no .nup copy; they must stay there), as the Android app's Load NSP / XCI directly

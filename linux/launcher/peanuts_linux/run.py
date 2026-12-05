@@ -16,18 +16,20 @@ class RunError(Exception):
     pass
 
 
-def first_save(dirs, lepton, save_id, log=print):
-    """A title's save folder; the first time, Lepton's save of it is copied in when there is one (Lepton's is only read)"""
+def first_save(dirs, sources, save_id, log=print):
+    """A title's save folder; the first time, the save of it that Lepton or Eden has is copied in (the newest, when both have one; theirs are only read)"""
+    from .eden import _newest
     dest = dirs.save(save_id)
     if dest.exists():
         return dest
-    srcs = lepton.saves(save_id) if lepton is not None else []
+    found = [f for f in (s.save_folders(save_id) for s in sources if s is not None) if f]
+    srcs = max(found, key=lambda f: _newest(next(iter(f.values())))) if found else {}
     dirs.saves.mkdir(parents=True, exist_ok=True)
-    for s in srcs:
-        d = dirs.saves / s.name
-        tmp = dirs.saves / f'.{s.name}.copy'
+    for name, s in srcs.items():
+        d = dirs.saves / name
+        tmp = dirs.saves / f'.{name}.copy'
         shutil.rmtree(tmp, ignore_errors=True)
-        shutil.copytree(s, tmp, symlinks=True)
+        shutil.copytree(s, tmp, symlinks=False)
         os.replace(tmp, d)
         log(f'[peanuts] save: copied {s} to {d}')
     dest.mkdir(parents=True, exist_ok=True)
@@ -67,7 +69,7 @@ def console_mode(game, settings):
 def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True):
     """(argv, env, problems) for a ready game. prepare=False only says what a start would use: no save copied, no links or folders made.
     The pack is the game's build with mods while code mods are on (library.Game.play_pack), and the romfs of its mods that are on lie over the game's"""
-    from . import mods as modsmod
+    from . import eden as edenmod, mods as modsmod
     p = game.play_pack
     gf = game.game_file(settings.game(game.title_id).get('game'))
     if p is None or gf is None:
@@ -76,7 +78,7 @@ def environment(game, settings, dirs, lepton, host_dir, log=print, prepare=True)
     save_id = p.application or game.title_id
     env = {
         'DM_ROMFS': p.romfs_spec(gf),
-        'DM_SAVE': str(first_save(dirs, lepton, save_id, log) if prepare else dirs.save(save_id)),
+        'DM_SAVE': str(first_save(dirs, [lepton, edenmod.find(settings.get('eden_dir', ''))], save_id, log) if prepare else dirs.save(save_id)),
         'DM_TEMP': str(_mk(dirs.temp / game.title_id) if prepare else dirs.temp / game.title_id),
         'DM_ROOT': str(_mk(dirs.sysroot) if prepare else dirs.sysroot),
         'DM_CTL': str(dirs.root / 'ctl' / f'{game.title_id}.txt'),

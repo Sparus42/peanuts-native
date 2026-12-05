@@ -36,6 +36,10 @@ class Lepton:
                 return out
         return out
 
+    def save_folders(self, tid):
+        """{folder name under Peanuts' saves/: Lepton's folder}: the app keeps them as Peanuts on Linux does"""
+        return {p.name: p for p in self.saves(tid)}
+
     @property
     def keys(self):
         f = self.internal / 'keys' / 'prod.keys'

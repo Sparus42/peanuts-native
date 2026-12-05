@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, companion as compmod, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, remove as removemod, run, setup as setupmod, steam, steamlive
+from . import art, companion as compmod, eden as edenmod, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, remove as removemod, run, setup as setupmod, steam, steamlive
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -67,6 +67,7 @@ class Backend(QObject):
         self.settings = Settings()
         self.dirs = Dirs()
         self.lepton = leptonmod.find(self.settings.get('lepton_prefix', ''))
+        self.eden = edenmod.find(self.settings.get('eden_dir', ''))
         self._games = []
         self._setup = {}
         self._busy = False
@@ -579,6 +580,8 @@ class Backend(QObject):
                 setupmod.add_game_dir(self.settings, path)
             elif purpose == 'lepton':
                 self.lepton = setupmod.set_lepton(self.settings, path)
+            elif purpose == 'eden':
+                self.eden = setupmod.set_eden(self.settings, path)
             elif purpose == 'firmware':
                 p = Path(path)
                 if not (p.is_dir() and (p / 'standard.ttf').is_file()) and not self.dirs.prod_keys.is_file():
@@ -608,6 +611,16 @@ class Backend(QObject):
     @Slot()
     def importLepton(self):
         self._start('Importing from Lepton', lambda log: f'{setupmod.import_lepton(self.settings, self.dirs, self.lepton, log)} packs copied from Lepton')
+
+    @Slot(str)
+    def setEden(self, value):
+        """'' finds it, 'off' never uses it"""
+        self.eden = setupmod.set_eden(self.settings, value)
+        self.refresh()
+
+    @Slot()
+    def importEden(self):
+        self._start('Importing from Eden', lambda log: setupmod.import_eden(self.settings, self.dirs, self.eden, self.lepton, log))
 
     @Slot()
     def quit(self):
