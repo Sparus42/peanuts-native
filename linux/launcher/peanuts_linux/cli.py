@@ -235,7 +235,7 @@ def wanted(s, d, lp):
 
 
 def cmd_update(args):
-    """What the manager's Update Peanuts does: the checkout to the channel's newest release (or main), its host (downloaded, or built here on main),
+    """What the manager's Update does: the checkout to the channel's newest release (or main), its host (downloaded, or built here on main),
     the Steam entries. --to <tag> goes to that release (going back included); --channel sets the channel first"""
     s, d, lp = context(args)
     try:
@@ -402,7 +402,7 @@ def main(argv=None):
     p = sub.add_parser('env', help='print the environment a game would start with')
     p.add_argument('title_id')
     p.set_defaults(fn=cmd_env)
-    p = sub.add_parser('update', help='to the newest release and its prebuilt host (or main, built here), then sync Steam (the manager\'s Update Peanuts)')
+    p = sub.add_parser('update', help='to the newest release and its prebuilt host (or main, built here), then sync Steam (the manager\'s Update)')
     p.add_argument('--channel', choices=relmod.CHANNELS, help='release, prerelease, or main (a git clone: pull and build here); kept for later updates. Default: release for a release package, main for a git clone')
     p.add_argument('--to', metavar='TAG', help='a release to go to, an older one too: its tag (linux-v0.1.0), or <owner>/<repo>@<tag> (--list shows them); the channel is kept, so the next plain update goes to its newest again')
     p.add_argument('--list', action='store_true', help='the releases, and which one this is')

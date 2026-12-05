@@ -24,7 +24,7 @@ The installer downloads the release package (the host prebuilt, and the source t
 [linux/release](../release/README.md)), checks its sha256 and runs its `install.sh`, which copies it into the data folder's `app/<commit>` (`app/current`
 is the one `~/.local/bin/peanuts` runs) and runs this folder's `install.sh`: `~/.local/bin/peanuts`, a desktop entry, and the "Peanuts Native" Steam entry.
 
-For development, run from a git clone instead: it follows `main` (Update Peanuts pulls and builds the host here) unless the settings name another
+For development, run from a git clone instead: it follows `main` (Update pulls and builds the host here) unless the settings name another
 channel. Its `install.sh` points `~/.local/bin/peanuts`, and so the Steam entries, at the clone:
 
 ```
@@ -41,10 +41,12 @@ step, chosen with the D-pad and A; files and folders are chosen with a controlle
 3. **Firmware fonts**: the shared fonts are read from your firmware by the importer (the release's `nximport_cli`, else in the build container); a folder that has them as `.ttf` files
    (`standard.ttf`, ...) is copied as it is. Without them, games draw text with a Latin-only font.
 4. **Get Peanuts**: the generic host, downloaded from the newest release ([linux/release](../release/README.md)); on the `main` channel, or when there is
-   no release yet, built in a fedora:44 podman container (the first build downloads Fedora's packages).
+   no release yet, built in a fedora:44 podman container (the first build downloads Fedora's packages). Shown only while there is no host, or, as
+   **Rebuild the host**, when a git checkout's host was built from another commit (a branch switch): that builds it from the checkout.
 5. **Lepton** (optional): found under Steam's compatdata when the Peanuts Android app is there; imports its keys, fonts and packs, and each game's save at
    its first start. Turn it off, or choose its prefix, there.
-6. **Steam entries**: an entry per ready game, and one for the manager. 7. **Restart Steam** is only needed when the sync says so (see [Steam](#steam)).
+The steps are numbered as they show. **Done** (or B) syncs Steam in the background as Setup closes: an entry per ready game, and one for the manager (see
+[Steam](#steam)). There is no Sync Steam button: Prepare, a game's In Steam toggle, Update and Setup's Done each sync; `peanuts steam sync` does it by hand.
 
 The same from the command line:
 
@@ -55,7 +57,7 @@ peanuts prepare <title ID>                               # each game (peanuts li
 peanuts steam sync                                       # then peanuts steam restart, if it says so
 ```
 
-Updating: **Update Peanuts** (or `peanuts update`) follows the channel in the settings (`channel`), then syncs Steam:
+Updating: **Update** (or `peanuts update`) follows the channel in the settings (`channel`), then syncs Steam:
 
 - `release` (the default of a release package): the newest release is downloaded (sha256 checked). A release package install gets the whole new package (`app/<commit>`, the
   host in `host/<commit>`; the one before stays, for going back; the manager uses it from its next start). A git clone moves to the release's tag and
@@ -94,7 +96,7 @@ container images. Game folders and Lepton are never touched.
 | `peanuts mods <title ID> [list \| add <folder, .zip or .pchtxt> \| on \| off \| up \| down \| remove <mod> \| build]` | a game's mods ([Mods](#mods)): `build` makes the build with the code mods that are on |
 | `peanuts companion <title ID>` | installs or updates a game's Eden Duo companion |
 | `peanuts host [list \| build \| use <commit>]` | the generic host of this checkout's commit, with every game's runtime profile made from the same commit (the last 2 hosts are kept); `build` always builds here |
-| `peanuts update [--channel release\|prerelease\|main] [--to <tag>] [--list] [--no-steam] [-j N]` | what `Update Peanuts` does: the newest release and its prebuilt host (or main, built here), then `steam sync`; `--to` goes to a given release |
+| `peanuts update [--channel release\|prerelease\|main] [--to <tag>] [--list] [--no-steam] [-j N]` | what `Update` does: the newest release and its prebuilt host (or main, built here), then `steam sync`; `--to` goes to a given release |
 | `peanuts run <title ID>` | starts a game (what a Steam entry runs); one log per start in the data folder's `logs/`, the last 5 kept |
 | `peanuts env <title ID>` | prints the environment and command a start would use |
 | `peanuts steam [sync \| list \| restart \| remove] [--dry-run] [--no-manager]` | Steam entries: one per ready game (unless turned off on its page) and one for the manager; `remove` takes every Peanuts entry out (uninstall.sh) |
@@ -174,8 +176,8 @@ While Steam runs with its local debug port open (127.0.0.1:8080; ArmadaOS's Stea
 Steam's own shortcut calls (`SteamClient.Apps`, as Decky plugins such as SteamGridDB do; [steamlive.py](peanuts_linux/steamlive.py)): they show at once, Steam
 writes `shortcuts.vdf` itself, and a new entry gets the app id Steam picks. Otherwise, or when a call fails (the calls are not documented and can change with a
 Steam update), the sync writes the file, which Steam reads only when it starts: then **Restart Steam** (in Game Mode that restarts the session, about 20 s). The library's top row
-leaves that button out when Decky Loader is installed (`~/homebrew/services/PluginLoader`), since Decky keeps the port open; Setup still has it.
-After **Update Peanuts** installs a new version, the manager restarts itself after a 5 second countdown (A: now, any other button: stay).
+leaves that button out when Decky Loader is installed (`~/homebrew/services/PluginLoader`), since Decky keeps the port open.
+After **Update** installs a new version, the manager restarts itself after a 5 second countdown (A: now, any other button: stay).
 Steam starts entries with `DISPLAY=:1`
 and no Wayland display; the host's SDL window and the manager use X11 there.
 

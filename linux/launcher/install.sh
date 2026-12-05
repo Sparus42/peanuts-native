@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the Peanuts manager for this user from this checkout (linux/launcher/README.md): the `peanuts` command in ~/.local/bin and a desktop entry.
 # Then the Steam entries (the manager's own, "Peanuts Native", and one per ready game) are synced, so the manager is in Steam after Steam restarts;
-# PEANUTS_NO_STEAM=1 leaves Steam as it is. Later syncs: the manager's Sync Steam, or `peanuts steam sync`.
+# PEANUTS_NO_STEAM=1 leaves Steam as it is. Later syncs: the manager does them (Setup's Done, Prepare, Update), or `peanuts steam sync`.
 # Before that, `peanuts update --no-build` runs: a git clone follows main (its channel unless the settings name another) and leaves the host to
 # Setup's build; on the release channel it moves to the newest release and downloads its prebuilt host (linux/release/README.md). The whole script is read before it runs (main below), as that moves the checkout this file is in.
 set -euo pipefail

@@ -336,7 +336,7 @@ def _build_if_needed(dirs, log, jobs=None):
 
 
 def update(settings, dirs, to=None, log=print, jobs=None, build=True):
-    """What Update Peanuts does before the Steam sync: the channel's newest release (or the release `to`, for going back). A release package is
+    """What Update does before the Steam sync: the channel's newest release (or the release `to`, for going back). A release package is
     replaced as a whole; a git checkout is moved to the release's tag and gets its host. On main (a git checkout only), the checkout follows main and
     its host is built here. build=False (install.sh) leaves a host that cannot be downloaded to Setup's build. Returns True when the package changed"""
     ch = channel(settings)
@@ -387,8 +387,10 @@ def update(settings, dirs, to=None, log=print, jobs=None, build=True):
 
 
 def ensure_host(settings, dirs, log=print, jobs=None):
-    """Setup's host step: on a release channel, what Update Peanuts does (a fresh clone of main moves to the newest release); on main, a build here"""
-    if channel(settings) == 'main':
+    """Setup's host step: on a release channel, what Update does (a fresh clone of main moves to the newest release); on main, or for a git
+    checkout whose host was built from another commit (a developer's branch switch), a build here"""
+    cur = hostmod.current(dirs)
+    if channel(settings) == 'main' or (cur is not None and cur.name != hostmod.commit() and not packaged()):
         return hostmod.build(dirs, log=log, jobs=jobs)
     return update(settings, dirs, log=log, jobs=jobs)
 

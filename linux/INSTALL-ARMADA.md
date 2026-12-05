@@ -43,15 +43,17 @@ then run `tar xzf peanuts-linux-aarch64.tar.gz && ./peanuts-linux/install.sh`. T
 Start **Peanuts Native** from your Steam library. On its first start it opens **Setup**. Move with the D-pad, **A** chooses, **B** goes back. Files and
 folders are picked with a built-in browser; **Y** jumps to Home, `~/Games`, `~/.switch` and memory cards or USB drives.
 
-Steps 1, 2 and 4 are required.
+Steps 1 and 2 are required. A step that is done for good leaves the list, so the numbers can differ from these.
 
 1. **Game folders.** Where your games are. The default is `~/Games/Switch`; add as many as you like, including a memory card. They are only read.
 2. **Your prod.keys.** Copied into Peanuts' data folder.
 3. **Firmware fonts** (recommended). Choose your firmware folder or `.zip`; the fonts are read out of it. Without them games use a Latin-only system font.
-4. **Get Peanuts.** The program that runs games. `install.sh` has usually downloaded it already; if not, this downloads it.
+4. **Get Peanuts.** The program that runs games. `install.sh` has usually downloaded it already, and then this step isn't shown; if not, this
+   downloads it (and is required).
 5. **Lepton** (optional). Only if you used the Peanuts Android app under Lepton: it imports that app's keys, fonts and game packs, and copies each game's
    save the first time you start it here. Lepton's files are never changed. Set it to off if you don't want this.
-6. **Steam entries**, then 7. **Restart Steam.**
+
+Press **Done** (or **B**): the manager adds its Steam entries in the background as Setup closes.
 
 ## 3. Prepare a game
 
@@ -62,7 +64,8 @@ Uncompressed `.nsp` and `.xci` files are played where they are: Prepare copies o
 files where they are** afterwards. If one is moved or deleted, the library says which, and the game needs Prepare again. Compressed files (`.nsz`, `.xcz`)
 are imported into a `.nup` copy as before. To always import, set `"nsp_direct": false` in `~/.config/peanuts/settings.json`.
 
-When it finishes, the manager adds the game to Steam. Press **Restart Steam** (top row) and the game appears in your library. Start it from Steam like any
+When it finishes, the manager adds the game to Steam, and it appears in your library right away. (Without Decky Loader, if the library's last line
+says Steam needs a restart, press **Restart Steam** in the top row.) Start it from Steam like any
 other game. Steam Input works as usual, so you can rebind controls in Steam.
 
 The game's page also has **In Steam: on/off**, **Install or update the companion**, and **Last log**.
@@ -79,7 +82,7 @@ game starts here; after that the two are separate, and a save Peanuts already ha
 
 ## Updating
 
-The manager's top line shows your version, and says when a newer one is out. Press **Update Peanuts** (top row): it downloads the newest release and
+The manager's top line shows your version, and says when a newer one is out. Press **Update** (top row): it downloads the newest release and
 updates Steam. If a game then says **Shaders need rebuilding**, open it and press **Prepare** again. The same from a terminal: `peanuts update`.
 
 If a new version is worse, go back to the one before: `peanuts update --list` shows the versions, `peanuts update --to linux-v0.1.0` goes back to one.

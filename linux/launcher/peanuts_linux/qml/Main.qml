@@ -9,7 +9,7 @@ ApplicationWindow {
     width: 1280; height: 800
     visible: true
     visibility: windowed ? Window.Windowed : Window.FullScreen
-    title: "Peanuts"
+    title: "Peanuts Native"
     color: theme.bg
 
     QtObject {
@@ -57,12 +57,12 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: theme.pad
                     Label {
-                        text: "Peanuts"
+                        text: "Peanuts Native"
                         color: theme.accent; font.pixelSize: theme.font * 1.8; font.bold: true
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: backend.version + (backend.available ? "  ·  " + backend.available + " available: Update Peanuts" : "")
+                        text: backend.version + (backend.available ? "  ·  " + backend.available + " available: Update" : "")
                               + (backend.hostName ? "" : "  ·  no host yet") + "  ·  " + backend.games.length + " games"
                         color: theme.dim; font.pixelSize: theme.font * 0.8
                         elide: Text.ElideRight
@@ -75,15 +75,14 @@ ApplicationWindow {
                         Keys.onEscapePressed: bQuit.forceActiveFocus()
                         PButton { id: bSetup; text: "Setup"; onActivated: stack.push(setupPage)
                                   KeyNavigation.right: bUpdate; KeyNavigation.down: grid }
-                        PButton { id: bUpdate; text: "Update Peanuts"; onActivated: { backend.updatePeanuts(); stack.push(taskPage) }
-                                  KeyNavigation.left: bSetup; KeyNavigation.right: bSync; KeyNavigation.down: grid }
-                        PButton { id: bSync; text: "Sync Steam"; onActivated: { backend.syncSteam(); stack.push(taskPage) }
-                                  KeyNavigation.left: bUpdate; KeyNavigation.right: bRestart.visible ? bRestart : bQuit; KeyNavigation.down: grid }
+                        // no Sync Steam: every change syncs Steam itself (Prepare, a game's Steam toggle, Update, Setup's Done)
+                        PButton { id: bUpdate; text: "Update"; onActivated: { backend.updatePeanuts(); stack.push(taskPage) }
+                                  KeyNavigation.left: bSetup; KeyNavigation.right: bRestart.visible ? bRestart : bQuit; KeyNavigation.down: grid }
                         PButton { id: bRestart; text: "Restart Steam"; onActivated: backend.restartSteam(); visible: !backend.hasDecky
-                                  KeyNavigation.left: bSync; KeyNavigation.right: bQuit; KeyNavigation.down: grid }
+                                  KeyNavigation.left: bUpdate; KeyNavigation.right: bQuit; KeyNavigation.down: grid }
                         PButton { id: bQuit; text: "Quit"; onActivated: backend.quit()
                                   Keys.onEscapePressed: backend.quit()   // B leads to Quit (the grid's B), so B on Quit exits
-                                  KeyNavigation.left: bRestart.visible ? bRestart : bSync; KeyNavigation.down: grid }
+                                  KeyNavigation.left: bRestart.visible ? bRestart : bUpdate; KeyNavigation.down: grid }
                     }
                 }
                 Label {
@@ -198,38 +197,42 @@ ApplicationWindow {
             focus: true
             property var st: backend.setup
             function yes(b) { return b ? "good" : "warn" }
-            property var rows: [
-                { id: "folders", title: "1. Game folders",
+            // a step that is done for good (the host, once it matches the source) leaves the list; the rest are numbered as they show
+            property var steps: [
+                { id: "folders", title: "Game folders",
                   status: st.game_dirs.length ? st.game_dirs.map(function (f) { return f.path + (f.exists ? "" : " (missing)") }).join("\n") + "\n" + st.games + " games found" : "None yet",
                   tone: st.games > 0 ? "good" : "warn",
                   help: "Where your games are: .nsp, .xci or .nup files, also in a folder per game. They are only read." },
-                { id: "keys", title: "2. Your prod.keys",
+                { id: "keys", title: "Your prod.keys",
                   status: st.keys ? "Added" + (st.keys_source ? " from " + st.keys_source : "") : "Not added yet",
                   tone: yes(st.keys),
                   help: "The keys dumped from your own Switch. Needed to read games and firmware. Copied into Peanuts' data folder." },
-                { id: "firmware", title: "3. Firmware fonts (recommended)",
+                { id: "firmware", title: "Firmware fonts (recommended)",
                   status: st.fonts ? "Added" + (st.firmware_source ? " from " + st.firmware_source : "") : "Not added: games use a Latin-only font",
                   tone: yes(st.fonts),
                   help: "Choose your Switch firmware (its folder of .nca files, or its .zip): the system fonts are read from it. A folder that already has standard.ttf works too." },
-                { id: "host", title: "4. Get Peanuts",
-                  status: st.host ? "Ready: " + st.version + (st.host !== st.checkout ? " (the host is " + st.host + ": get it again or Update Peanuts)" : "")
+                // only while there is no host, or (a developer's checkout moved to another commit) its host was built from other source
+                { id: "host", title: st.host ? "Rebuild the host" : "Get Peanuts", show: !st.host || st.host !== st.checkout,
+                  status: st.host ? "The host was built from " + st.host + ", the source is " + st.checkout
                                   : (st.channel !== "main" ? "Not downloaded yet" : (st.podman ? "Not built yet (takes a few minutes the first time)" : "podman is missing: it is needed to build")),
-                  tone: st.host ? (st.host !== st.checkout ? "warn" : "good") : (st.channel !== "main" || st.podman ? "warn" : "bad"),
-                  help: st.channel !== "main" ? "Downloads the program that runs games, prebuilt for this release." : "Builds the program that runs games from main, in a container (downloads Fedora packages the first time)." },
-                { id: "lepton", title: "5. Lepton (optional)",
+                  tone: st.host ? "warn" : (st.channel !== "main" || st.podman ? "warn" : "bad"),
+                  help: st.channel !== "main" ? "Downloads the program that runs games, prebuilt for this release." : "Builds the program that runs games from this source, in a container (downloads Fedora packages the first time)." },
+                { id: "lepton", title: "Lepton (optional)",
                   status: st.lepton ? "Found: " + st.lepton + (st.lepton_packs ? "  ·  " + st.lepton_packs + " packs to import" : "")
                                     : (st.lepton_setting === "off" ? "Not used" : "Not found"),
                   tone: st.lepton ? "good" : "dim",
-                  help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." },
-                { id: "steam", title: "6. Steam entries",
-                  status: st.steam ? "Adds a Steam entry for each ready game and for this manager" : "No Steam user found",
-                  tone: st.steam ? "dim" : "bad",
-                  help: "Play from Steam in Game Mode. On ArmadaOS the entries show at once while Steam runs; otherwise after Steam restarts." },
-                { id: "restart", title: "7. Restart Steam", status: "Only needed when Steam could not be updated while running (in Game Mode: about 20 seconds)", tone: "dim",
-                  help: "" },
-                { id: "done", title: "Done", status: st.missing.length ? "Still needed: " + st.missing.join(", ") : "Ready: prepare your games in the library",
-                  tone: st.missing.length ? "warn" : "good", help: "" }
-            ]
+                  help: "Only if you used the Peanuts Android app in Lepton: import its keys, fonts and packs, and its saves at each game's first start." }
+            ].filter(function (r) { return r.show !== false })
+            property var rows: steps.map(function (r, i) { return Object.assign({}, r, { title: (i + 1) + ". " + r.title }) }).concat([
+                { id: "done", title: "Done",
+                  status: (st.missing.length ? "Still needed: " + st.missing.join(", ") : "Ready: prepare your games in the library")
+                          + (st.steam ? "" : "\nNo Steam user found: sign in to Steam to get the Steam entries"),
+                  tone: st.missing.length || !st.steam ? "warn" : "good",
+                  help: st.steam ? "Updates Steam's entries (each ready game and this manager) as you leave." : "" }
+            ])
+            // the steps that are needed, by their numbers as shown
+            property string needed: steps.map(function (r, i) { return ["folders", "keys", "host"].indexOf(r.id) >= 0 ? String(i + 1) : "" })
+                                         .filter(function (n) { return n }).join(", ").replace(/, ([^,]*)$/, " and $1")
             function act(id) {
                 if (id === "folders") stack.push(gameDirsPage)
                 else if (id === "keys") stack.push(browsePage, { purpose: "keys", mode: "file", title: "Choose your prod.keys",
@@ -238,16 +241,15 @@ ApplicationWindow {
                                                                      path: st.firmware_source ? backend.parentDir(st.firmware_source) : "" })
                 else if (id === "host") { if (st.channel !== "main" || st.podman) { backend.buildHost(); stack.push(taskPage) } }
                 else if (id === "lepton") stack.push(leptonPage)
-                else if (id === "steam") { backend.syncSteam(); stack.push(taskPage) }
-                else if (id === "restart") backend.restartSteam()
-                else if (id === "done") stack.pop()
+                // Steam syncs in the background as Setup closes: the library's last line says when it is done
+                else if (id === "done") { if (st.steam) backend.syncSteam(); stack.pop() }
             }
-            Keys.onEscapePressed: stack.pop()
+            Keys.onEscapePressed: act("done")
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: theme.pad * 1.5
                 spacing: theme.pad * 0.6
                 Label { text: "Setup"; color: theme.accent; font.pixelSize: theme.font * 1.6; font.bold: true }
-                Label { text: "Steps 1, 2 and 4 are needed; the rest is optional. A: choose   B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
+                Label { text: "Steps " + needed + " are needed; the rest is optional. A: choose   B: back"; color: theme.dim; font.pixelSize: theme.font * 0.75 }
                 ListView {
                     id: rowsView
                     Layout.fillWidth: true; Layout.fillHeight: true
