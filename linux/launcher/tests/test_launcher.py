@@ -606,6 +606,23 @@ class TestSteam(unittest.TestCase):
         self.assertEqual(ch, ['added Mario'])
         self.assertEqual(steam.entries(self.cfg)[0][2], TID)
 
+    def test_sgdb_enabled(self):
+        """Change Artwork shows only when Decky has the SteamGridDB plugin and it is not turned off"""
+        with tempfile.TemporaryDirectory() as d:
+            hb = Path(d) / 'homebrew'
+            self.assertFalse(steamlive.sgdb_enabled(d))
+            (hb / 'plugins/other').mkdir(parents=True)
+            (hb / 'plugins/other/plugin.json').write_text('{"name": "CSS Loader"}')
+            self.assertFalse(steamlive.sgdb_enabled(d))
+            (hb / 'plugins/decky-steamgriddb').mkdir()
+            (hb / 'plugins/decky-steamgriddb/plugin.json').write_text('{"name": "SteamGridDB"}')
+            self.assertTrue(steamlive.sgdb_enabled(d))   # no loader.json yet
+            (hb / 'settings').mkdir()
+            (hb / 'settings/loader.json').write_text('{"disabled_plugins": ["SteamGridDB"]}')
+            self.assertFalse(steamlive.sgdb_enabled(d))
+            (hb / 'settings/loader.json').write_text('{"disabled_plugins": ["HLTB for Deck"]}')
+            self.assertTrue(steamlive.sgdb_enabled(d))
+
 
 class TestPrepare(unittest.TestCase):
     def test_inputs_leave_out_unknown_updates(self):

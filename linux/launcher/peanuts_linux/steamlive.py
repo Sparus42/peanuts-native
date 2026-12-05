@@ -9,9 +9,28 @@ import os
 import socket
 import struct
 import urllib.request
+from pathlib import Path
 
 PORT = 8080
 PAGE = 'SharedJSContext'
+SGDB = 'SteamGridDB'   # the SteamGridDB Decky plugin's name; it adds a page /steamgriddb/<appid> that changes a game's artwork
+
+
+def sgdb_enabled(home=None):
+    """The SteamGridDB Decky plugin is installed and not turned off in Decky (its loader.json lists the plugins turned off)"""
+    hb = Path(home or Path.home()) / 'homebrew'
+    names = []
+    for pj in (hb / 'plugins').glob('*/plugin.json'):
+        try:
+            names.append(json.loads(pj.read_text()).get('name'))
+        except (OSError, ValueError, AttributeError):
+            continue
+    if SGDB not in names:
+        return False
+    try:
+        return SGDB not in json.loads((hb / 'settings' / 'loader.json').read_text()).get('disabled_plugins', [])
+    except (OSError, ValueError, AttributeError):
+        return True   # no Decky settings yet: nothing is turned off
 
 
 class LiveError(Exception):
@@ -125,3 +144,9 @@ class Steam:
     def call(self, fn, *args):
         """SteamClient.Apps.<fn>(*args)"""
         return self.js(f'SteamClient.Apps.{fn}({", ".join(json.dumps(a) for a in args)})')
+
+    def navigate(self, path):
+        """Opens a page of Steam's UI (Game Mode's main window), as Decky's Navigation.Navigate does; over a running game (such as the manager)
+        it shows as Steam's overlay, which B or the Steam button leaves"""
+        self.js('(() => { const w = SteamUIStore.GetFocusedWindowInstance() || SteamUIStore.WindowStore.GamepadUIMainWindowInstance;'
+                f' w.MenuStore.OpenMainMenu(); w.Navigate({json.dumps(path)}); w.MenuStore.CloseSideMenus() }})()')

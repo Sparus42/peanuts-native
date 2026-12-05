@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, run, setup as setupmod, steam
+from . import art, gamepad, host as hostmod, lepton as leptonmod, library, mods as modsmod, prepare, progress as progmod, release as relmod, run, setup as setupmod, steam, steamlive
 from .cli import exe_path, turned_off
 from .paths import Dirs, REPO, Settings
 
@@ -71,6 +71,8 @@ class Backend(QObject):
         self._launch = None   # the Prepare task's title ID while it offers "Launch when ready"
         self._launch_on = False
         self._launch_appid = None
+        self._sgdb = False
+        self._ready = None   # the title ID of the game a Prepare just made ready: the task screen offers Launch and Change Artwork
         self._restart = False   # the last Steam sync wrote shortcuts.vdf, which Steam shows after a restart
         self._relaunch = False   # an update changed this manager's code: the task screen counts down to its restart
         self.relaunch_now = False   # main() starts the manager again once the window has closed
@@ -108,6 +110,20 @@ class Backend(QObject):
         self.launchChanged.emit()
 
     launchWhenReady = Property(bool, _get_launch_on, _set_launch_on, notify=launchChanged)
+
+    @Property(bool, notify=launchChanged)
+    def readyOffered(self): return self._ready is not None
+
+    @Property(str, notify=launchChanged)
+    def readyGame(self): return self._ready or ''
+
+    @Property(bool, notify=launchChanged)
+    def artworkOffered(self): return self._ready is not None and self._sgdb
+
+    @Property(bool, notify=gamesChanged)
+    def hasSgdb(self):
+        """The SteamGridDB Decky plugin is there and on: games in Steam offer Change Artwork"""
+        return self._sgdb
 
     @Property(bool, notify=versionChanged)
     def relaunchOffered(self): return self._relaunch
@@ -170,6 +186,8 @@ class Backend(QObject):
     @Slot()
     def refresh(self):
         games = library.scan(self.settings, self.dirs, self.lepton)
+        appids = self._appids()
+        self._sgdb = steamlive.sgdb_enabled()
         out = []
         for tid, g in sorted(games.items(), key=lambda kv: kv[1].name.lower()):
             self.icons.data[tid] = g.icon
@@ -179,6 +197,7 @@ class Backend(QObject):
             d['action'] = self._action(g)
             d['unknown_update'] = (f'v{u[-1]}' if (u := prepare.unknown_updates(g)) and prepare.pc_buildable(tid) else '')
             d['icon'] = f'image://icon/{tid}?{int(time.time())}'
+            d['in_steam'] = tid in appids   # Launch (when ready) and Change Artwork
             out.append(d)
         self._games = out
         self._find_icons(games)
@@ -186,6 +205,14 @@ class Backend(QObject):
         self.gamesChanged.emit()
         self.hostChanged.emit()
         self.setupChanged.emit()
+
+    def _appids(self):
+        """{title ID: its Steam entry's appid}, as shortcuts.vdf has them (Steam's own appids, written by Steam itself after a live add)"""
+        cfg = steam.user_config(self.settings.get('steam_user', ''))
+        try:
+            return {t: a for a, _, t in steam.entries(cfg) if t and t != 'ui'} if cfg else {}
+        except (OSError, steam.VdfError):
+            return {}
 
     def _find_icons(self, games):
         """Reads the icons of the games that have none (only NSP files so far) in the background, then shows them"""
@@ -215,6 +242,7 @@ class Backend(QObject):
         if self._busy:
             return
         self._busy = True
+        self._ready = None
         self._log = []
         self._message = ''
         self._task = (title, game.name if game else '', f'image://icon/{game.title_id}?{int(time.time())}' if game and game.icon is not None else '')
@@ -242,11 +270,13 @@ class Backend(QObject):
 
     @Slot(str)
     def _done(self, msg):
-        appid, self._launch, self._launch_appid = self._launch_appid, None, None
-        self.launchChanged.emit()
-        if appid is not None and self._launch_on and not msg.startswith('Failed'):
+        tid, appid, self._launch, self._launch_appid = self._launch, self._launch_appid, None, None
+        ok = appid is not None and not msg.startswith('Failed')
+        if ok and self._launch_on:
             self._start_in_steam(appid)
             return
+        self._ready = tid if ok else None
+        self.launchChanged.emit()
         self._busy = False
         self._log = self._log + [msg]
         self._set_message(msg)
@@ -290,13 +320,11 @@ class Backend(QObject):
             how = prepare.prepare(g, self.settings, self.dirs, self.lepton, log, try_updates=bool(try_updates))
             log(f'pack {how}')
             msg = self._after_sync(self._sync(log))
-            if self._launch_on:
-                cfg = steam.user_config(self.settings.get('steam_user', ''))
-                ids = [a for a, _, t in steam.entries(cfg) if t == tid] if cfg and not self._restart else []
-                if ids:
-                    self._launch_appid = ids[0]
-                else:
-                    msg += ('. Not launched: Steam shows the game after it restarts' if self._restart else '. Not launched: the game is not in Steam')
+            appid = None if self._restart else self._appids().get(tid)
+            if appid is not None:
+                self._launch_appid = appid   # Launch when ready starts it; else the task screen offers Launch and Change Artwork
+            elif self._launch_on:
+                msg += ('. Not launched: Steam shows the game after it restarts' if self._restart else '. Not launched: the game is not in Steam')
             return msg
         if self._busy:
             return
@@ -315,6 +343,21 @@ class Backend(QObject):
         except (OSError, subprocess.SubprocessError):
             subprocess.Popen(['sh', '-c', f'sleep 3; exec steam {url}'], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         QGuiApplication.quit()
+
+    @Slot(str)
+    def launch(self, tid):
+        """Launch: quits the manager and has Steam start the game"""
+        appid = self._appids().get(tid)
+        if appid is not None:
+            self._start_in_steam(appid)
+
+    @Slot(str)
+    def changeArtwork(self, tid):
+        """Opens the SteamGridDB plugin's page for the game in Steam's UI, over the manager, which stays open (B in Steam returns to it)"""
+        from .cli import steam_artwork
+        cfg = steam.user_config(self.settings.get('steam_user', ''))
+        if cfg is not None:
+            threading.Thread(target=steam_artwork, args=(cfg, tid), daemon=True).start()
 
     @Slot(str)
     def updateCompanion(self, tid):

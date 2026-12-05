@@ -408,16 +408,24 @@ ApplicationWindow {
                     ColumnLayout {
                         id: buttons
                         spacing: theme.pad / 2
+                        // a built game in Steam: start it, or (with the SteamGridDB Decky plugin) choose its artwork in Steam's overlay
+                        PButton { id: bPlay; visible: live.state === "ready" && live.in_steam; text: "Launch"; focus: visible
+                                  onActivated: backend.launch(live.title_id)
+                                  KeyNavigation.down: bArt.visible ? bArt : bMain.visible ? bMain : bSteam }
+                        PButton { id: bArt; visible: live.in_steam && backend.hasSgdb; text: "Change Artwork"; focus: visible && !bPlay.visible
+                                  onActivated: backend.changeArtwork(live.title_id)
+                                  KeyNavigation.up: bPlay.visible ? bPlay : null; KeyNavigation.down: bMain.visible ? bMain : bSteam }
                         PButton { id: bMain; visible: live.action !== ""; text: live.action + (info.asksUpdate ? " (leave out " + live.unknown_update + ")" : "")
-                                  focus: visible
+                                  focus: visible && !bPlay.visible && !bArt.visible
                                   onActivated: { backend.prepareWith(live.title_id, false); if (backend.busy) stack.push(taskPage) }
+                                  KeyNavigation.up: bArt.visible ? bArt : bPlay.visible ? bPlay : null
                                   KeyNavigation.down: bTry.visible ? bTry : bSteam }
                         PButton { id: bTry; visible: info.asksUpdate; text: live.action + " with " + live.unknown_update + " (untested)"
                                   onActivated: { backend.prepareWith(live.title_id, true); if (backend.busy) stack.push(taskPage) }
                                   KeyNavigation.up: bMain; KeyNavigation.down: bSteam }
-                        PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible
+                        PButton { id: bSteam; text: live.steam ? "In Steam: on" : "In Steam: off"; focus: !bMain.visible && !bPlay.visible && !bArt.visible
                                   onActivated: { backend.setSteam(live.title_id, !live.steam); stack.push(taskPage) }
-                                  KeyNavigation.up: bTry.visible ? bTry : (bMain.visible ? bMain : null); KeyNavigation.down: bMode }
+                                  KeyNavigation.up: bTry.visible ? bTry : bMain.visible ? bMain : bArt.visible ? bArt : bPlay.visible ? bPlay : null; KeyNavigation.down: bMode }
                         PButton { id: bMode; text: live.mode === "docked" ? "Mode: Docked (no touchscreen)" : "Mode: Handheld"
                                   onActivated: backend.setMode(live.title_id, live.mode === "docked" ? "handheld" : "docked")
                                   KeyNavigation.up: bSteam; KeyNavigation.down: bMods.visible ? bMods : bComp.visible ? bComp : bLog }
@@ -671,7 +679,7 @@ ApplicationWindow {
                             follow = atYEnd
                         }
                         Keys.onUpPressed: (event) => { if (atYBeginning && bLaunch.visible) bLaunch.forceActiveFocus(); else scroll(-theme.font * 2) }
-                        Keys.onDownPressed: scroll(theme.font * 2)
+                        Keys.onDownPressed: (event) => { if (atYEnd && ready.visible) bPlay.forceActiveFocus(); else scroll(theme.font * 2) }
                         Keys.onPressed: (event) => {
                             if (event.key === Qt.Key_PageUp) { scroll(-height * 0.9); event.accepted = true }
                             else if (event.key === Qt.Key_PageDown) { scroll(height * 0.9); event.accepted = true }
@@ -686,9 +694,21 @@ ApplicationWindow {
                         }
                     }
                 }
+                // a Prepare that made its game ready: start it from Steam, or (with the SteamGridDB Decky plugin) choose its artwork there
+                RowLayout {
+                    id: ready
+                    visible: !backend.busy && backend.readyOffered && !relaunchBox.visible
+                    spacing: theme.pad / 2
+                    onVisibleChanged: if (visible) bPlay.forceActiveFocus(); else if (bPlay.activeFocus || bArt.activeFocus) lines.forceActiveFocus()
+                    PButton { id: bPlay; text: "Launch"; onActivated: backend.launch(backend.readyGame)
+                              KeyNavigation.up: lines; KeyNavigation.right: bArt.visible ? bArt : null }
+                    PButton { id: bArt; text: "Change Artwork"; visible: backend.artworkOffered; onActivated: backend.changeArtwork(backend.readyGame)
+                              KeyNavigation.up: lines; KeyNavigation.left: bPlay }
+                }
                 Label { color: theme.dim; font.pixelSize: theme.font * 0.75
-                        text: (lines.activeFocus ? "↑ ↓: scroll the log   LB RB: a page" : "↓: the log")
-                              + (backend.busy || relaunchBox.visible ? "" : "   A or B: back") }
+                        text: (ready.visible && !lines.activeFocus ? "A: choose   ↑: the log" + (bArt.visible ? "   ← →: move" : "") + "   B: back"
+                               : (lines.activeFocus ? "↑ ↓: scroll the log   LB RB: a page" : "↓: the log")
+                                 + (backend.busy || relaunchBox.visible ? "" : ready.visible ? "   B: back" : "   A or B: back")) }
             }
         }
     }
